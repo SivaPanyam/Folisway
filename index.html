@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#315b49">
+<link rel="icon" href="/folio.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>Folisway</title>
+</head>
+<body>
+<header class="masthead"><a class="brand" href="#"><img src="/folio.svg" alt=""> Folisway</a><button id="appearance" type="button">Dark appearance</button></header>
+<main id="workspace"></main>
+<aside class="notifications" aria-label="Activity"><progress id="progress" hidden></progress><button id="cancel-import" hidden>Cancel import</button><p id="status" role="status"></p></aside>
+<input id="import-files" type="file" accept=".pdf,.txt,.md,.fsway" multiple hidden>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "features": [
+    {
+      "id": "foundation",
+      "name": "Project architecture and documentation",
+      "status": "Partially implemented",
+      "evidence": [
+        "README.md",
+        "ROADMAP.md"
+      ]
+    },
+    {
+      "id": "library",
+      "name": "Library, search, collections and trash",
+      "status": "Partially implemented",
+      "evidence": [
+        "src/main.js"
+      ]
+    },
+    {
+      "id": "local-document-workflow",
+      "name": "Text and notebook creation, editing and persistence",
+      "status": "Implemented and verified",
+      "evidence": [
+        "scripts/browser-check.js",
+        "test/library.test.js"
+      ]
+    },
+    {
+      "id": "source-preservation",
+      "name": "Original file retention and preview",
+      "status": "Partially implemented",
+      "evidence": [
+        "src/pdf.js"
+      ]
+    },
+    {
+      "id": "pdf-reconstruction",
+      "name": "Editable PDF reconstruction and conversion review",
+      "status": "Partially implemented",
+      "evidence": [
+        "test/pdf.test.js"
+      ]
+    },
+    {
+      "id": "reader",
+      "name": "Reader, typography, progress and pagination",
+      "status": "Partially implemented",
+      "evidence": [
+        "src/main.js"
+      ]
+    },
+    {
+      "id": "structured-editor",
+      "name": "Rich text editing and document history",
+      "status": "Partially implemented",
+      "evidence": [
+        "src/main.js"
+      ]
+    },
+    {
+      "id": "drawing",
+      "name": "Notebook paper, writing space and pointer drawing",
+      "status": "Partially implemented",
+      "evidence": [
+        "src/drawing.js"
+      ]
+    },
+    {
+      "id": "annotations",
+      "name": "Contextual selections, annotations and annotation index",
+      "status": "Partially implemented",
+      "evidence": [
+        "src/main.js"
+      ]
+    },
+    {
+      "id": "additional-formats",
+      "name": "EPUB, HTML, Markdown, images and DOCX import",
+      "status": "Partially implemented",
+      "evidence": [
+        "src/main.js"
+      ]
+    },
+    {
+      "id": "themes",
+      "name": "Theme presets, editing and portability",
+      "status": "Partially implemented",
+      "evidence": [
+        "src/style.css"
+      ]
+    },
+    {
+      "id": "exports",
+      "name": "Native archive, backup, PDF and other standard exports",
+      "status": "Partially implemented",
+      "evidence": [
+        "test/library.test.js"
+      ]
+    },
+    {
+      "id": "offline",
+      "name": "Offline shell, PWA installation and update handling",
+      "status": "Partially implemented",
+      "evidence": [
+        "scripts/browser-check.js"
+      ]
+    },
+    {
+      "id": "desktop",
+      "name": "Tauri packaging for Windows, Linux and macOS",
+      "status": "Unsupported",
+      "evidence": []
+    },
+    {
+      "id": "release-verification",
+      "name": "Accessibility, privacy, compatibility and performance verification",
+      "status": "Partially implemented",
+      "evidence": [
+        "scripts/browser-check.js"
+      ]
+    },
+    {
+      "id": "github",
+      "name": "GitHub synchronization",
+      "status": "Partially implemented",
+      "evidence": [
+        "IMPLEMENTATION_STATUS.md"
+      ]
+    }
+  ]
+}
