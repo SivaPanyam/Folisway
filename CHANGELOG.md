@@ -12,3 +12,9 @@
 - Added revision-checked dirty-block autosave and recoverable conflicts, annotation remapping, and structured block edits.
 - Expanded reconstructed reading with measured paging, source comparison, document tabs, custom themes, and pressure ink.
 - Added local text import from Markdown, HTML, EPUB and DOCX, native PDF exports, and the Tauri desktop build configuration.
+
+## Library recovery and table editing
+
+- Added atomic whole-library backup and restore with collection and Trash preservation.
+- Added detected table-cell editing, heading tiers, caption hints, searchable annotations and document text, and additional selection actions.
+- Added build-time removal of the optional PDF.js editor inference bridge and checks for inference code and model files in production output.

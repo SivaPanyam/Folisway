@@ -192,6 +192,38 @@ try {
     if (await settings.getAttribute('open') !== null) await settings.locator('summary').click()
     await page.screenshot({ path: join(output, 'mobile-notebook.png'), fullPage: true })
   }
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
+  await page.getByRole('button', { name: 'Library settings' }).click()
+  const libraryBackup = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export library backup' }).click()
+  const libraryPath = join(downloads, 'library.fsway-library')
+  await (await libraryBackup).saveAs(libraryPath)
+  await page.getByRole('dialog', { name: 'Library settings' }).getByRole('button', { name: 'Close', exact: true }).click()
+  await page.locator('#import-files').setInputFiles(libraryPath)
+  await page.getByText('Restored 4 documents.', { exact: true }).waitFor()
+  const tableArchive = {
+    format: 'folisway', version: 1,
+    document: {
+      id: 'editable-table-fixture', title: 'Editable table fixture', createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      blocks: [{
+        id: 'row', kind: 'paragraph', text: 'Left Right',
+        tableRows: [{ tableId: 'fixture', row: 1, columnCount: 2, cells: [
+          { column: 1, start: 0, end: 4, text: 'Left' }, { column: 2, start: 5, end: 10, text: 'Right' },
+        ] }],
+      }],
+    },
+  }
+  await page.locator('#import-files').setInputFiles({
+    name: 'table.fsway', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(tableArchive)),
+  })
+  await page.getByRole('heading', { name: 'Editable table fixture' }).waitFor()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByText('Detected table cells', { exact: true }).click()
+  const firstCell = page.getByRole('textbox', { name: 'Table row 1, cell 1' })
+  await firstCell.fill('Longer')
+  await firstCell.press('Tab')
+  await expectValue(page, 'Longer Right')
   assert.deepEqual(errors, [])
   assert.deepEqual(consoleErrors, [])
   assert.deepEqual(unexpected, [])

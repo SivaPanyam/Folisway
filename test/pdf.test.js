@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizePdfText, reconstructPage } from '../src/pdf-geometry.js';
 import { markRepeatedMargins } from '../src/pdf-margins.js';
+import { addPdfSemantics } from '../src/pdf-semantics.js';
 
 const run = (raw, x, y, width, height = 10, direction = 'ltr') => ({ raw, x, y, width, height, direction });
 
@@ -36,6 +37,7 @@ test('uses sustained gutters for reading order and respects spanning headings', 
   assert.deepEqual(blocks.map(({ text }) => text), [
     'Field observations', 'Left one left two left three', 'Right one right two right three', 'Summary across both columns',
   ]);
+  assert.equal(blocks.some((block) => block.tableRows), false);
 });
 
 test('finishes both prose columns before visiting a separated equation or table band', () => {
@@ -127,4 +129,59 @@ test('leaves sparse pages and position-inconsistent matching margin text visible
   assert.equal(sparse.marked.some((block) => block.repeatedMargin), false);
   const two = reconstructFixture(2, () => [run('Short appendix', 80, 20, 60), run('Body', 80, 220, 60)]);
   assert.strictEqual(two.marked, two.blocks);
+});
+
+test('aligned cell hints retain ordered source runs and UTF-16 slices in a merged paragraph', () => {
+  const rows = [
+    run('Site', 44, 250, 35), run('Elevation', 220, 250, 72), run('Samples', 395, 250, 60),
+    run('North 😀', 44, 265, 58), run('42', 220, 265, 10), run('3', 395, 265, 6),
+    run('South', 44, 280, 38), run('35', 220, 280, 10), run('7', 395, 280, 6),
+  ];
+  const [table] = reconstructPage(rows, 4, 600);
+  assert.equal(table.kind, 'paragraph');
+  assert.equal(table.text, 'Site Elevation Samples North 😀 42 3 South 35 7');
+  assert.deepEqual(table.source.runs, rows);
+  assert.deepEqual(table.tableRows.map(({ tableId, row, columnCount }) => [tableId, row, columnCount]), [
+    ['page-4-table-1', 1, 3], ['page-4-table-1', 2, 3], ['page-4-table-1', 3, 3],
+  ]);
+  assert.deepEqual(table.tableRows.map(({ cells }) => cells.map(({ text }) => text)), [
+    ['Site', 'Elevation', 'Samples'], ['North 😀', '42', '3'], ['South', '35', '7'],
+  ]);
+  for (const { cells } of table.tableRows) {
+    assert.deepEqual(cells.map(({ column }) => column), [1, 2, 3]);
+    for (const cell of cells) assert.equal(table.text.slice(cell.start, cell.end), cell.text);
+  }
+});
+
+test('heading hierarchy uses document-wide size tiers and retains text and provenance', () => {
+  const pages = [24, 18, 17, 12].flatMap((height, index) => reconstructPage([
+    run('A detected heading', 45, 30, 130, height),
+    run('First body paragraph', 45, 160, 150, 8),
+    run('Second body paragraph', 45, 260, 150, 8),
+  ], index + 1, 600));
+  const marked = addPdfSemantics(pages);
+  assert.deepEqual(marked.filter(({ kind }) => kind === 'heading').map(({ headingLevel }) => headingLevel), [1, 2, 2, 3]);
+  assert.deepEqual(marked.map(({ headingLevel, ...block }) => block), pages);
+  assert.equal(marked.some((block) => block.kind === 'paragraph' && block.headingLevel), false);
+});
+
+test('caption labels associate only with nearby table geometry or a same-page original', () => {
+  const page = reconstructPage([
+    run('Table 4. Source observations', 44, 220, 180),
+    run('Site', 44, 245, 35), run('Elevation', 220, 245, 72), run('Samples', 395, 245, 60),
+    run('North', 44, 261, 42), run('42', 220, 261, 10), run('3', 395, 261, 6),
+    run('South', 44, 277, 38), run('35', 220, 277, 10), run('7', 395, 277, 6),
+    run('Figure 2-A. Ridge profile', 40, 475, 130),
+    run('Table of contents starts here.', 44, 645, 200),
+  ], 5, 600);
+  const original = { id: 'page-5-original', page: 5, kind: 'fallback', text: 'Original PDF page' };
+  const second = reconstructPage([run('Table 7. Missing source data', 44, 310, 150)], 6, 600);
+  const marked = addPdfSemantics([...page, original, ...second]);
+  const captions = marked.filter(({ caption }) => caption).map(({ caption }) => caption);
+  assert.deepEqual(captions, [
+    { kind: 'table', label: 'Table 4', target: { kind: 'table', id: 'page-5-table-1' } },
+    { kind: 'figure', label: 'Figure 2-A', target: { kind: 'original-page', id: 'page-5-original' } },
+    { kind: 'table', label: 'Table 7' },
+  ]);
+  assert.deepEqual(marked.map(({ caption, ...block }) => block), [...page, original, ...second]);
 });

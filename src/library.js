@@ -3,8 +3,10 @@ import { validStrokes } from './ink-strokes.js'
 
 const stores = ['documents', 'sources', 'summaries']
 const blockKinds = new Set(['heading', 'paragraph', 'fallback', 'writing'])
-const annotationKinds = new Set(['highlight', 'comment', 'bookmark'])
+const annotationKinds = new Set(['highlight', 'comment', 'bookmark', 'underline', 'strikethrough', 'important', 'flashcard'])
 const archiveType = 'application/vnd.folisway+json'
+const libraryBackupType = 'application/vnd.folisway.library+json'
+const libraryBackupFormat = 'folisway-library'
 let databasePromise
 
 function openDatabase() {
@@ -96,7 +98,10 @@ function validateMetadata(document, blockIds) {
       !document.title.trim() || !isDate(document.createdAt) || !isDate(document.updatedAt)) {
     throw new Error('The document metadata or content blocks are invalid.')
   }
-  const { source, pages, progress, annotations, readingBlockId } = document
+  const { source, pages, progress, annotations, readingBlockId, collection } = document
+  if (collection !== undefined && (typeof collection !== 'string' || collection.length > 80)) {
+    throw new Error('The collection name is invalid.')
+  }
   if (source !== undefined && (!isRecord(source) || typeof source.name !== 'string' ||
       typeof source.type !== 'string' || !(source.blob instanceof Blob))) {
     throw new Error('The original file metadata is invalid.')
@@ -149,11 +154,15 @@ export async function loadDocument(id) {
   const [metadata, original, rows] = await transaction(['documents', 'sources', 'blocks'], 'readonly',
     (documents, sources, blocks) => [documents.get(id), sources.get(id), blocks.index('documentId').getAll(id)])
   if (!metadata) return undefined
+  return assembleDocument(metadata, original?.source, rows)
+}
+
+function assembleDocument(metadata, source, rows) {
   const { blockIds, ...document } = metadata
   const byId = new Map(rows.map(row => [row.id, row.block]))
   document.blocks = blockIds.map(blockId => byId.get(blockId))
   document.revision ??= 0
-  if (original) document.source = original.source
+  if (source) document.source = source
   return validateDocument(document)
 }
 
@@ -179,7 +188,7 @@ export class RevisionConflictError extends Error {
   }
 }
 
-const editableFields = new Set(['title', 'pages', 'paper', 'favorite', 'archived', 'trashed', 'progress', 'annotations', 'readingBlockId', 'showRepeatedMargins'])
+const editableFields = new Set(['title', 'pages', 'paper', 'favorite', 'archived', 'trashed', 'progress', 'annotations', 'readingBlockId', 'showRepeatedMargins', 'collection'])
 
 export async function updateDocument(id, expectedRevision, patch) {
   const { fields = {}, blocks = [] } = structuredClone(patch)
@@ -235,8 +244,8 @@ async function writeDocument(id, expectedRevision, preserveSource, update) {
 }
 
 function summarize(content, source) {
-  const { id, title, createdAt, updatedAt, pages, paper, favorite, archived, trashed, progress, revision } = content
-  const summary = { id, title, createdAt, updatedAt, pages, paper, favorite, archived, trashed, progress, revision }
+  const { id, title, createdAt, updatedAt, pages, paper, favorite, archived, trashed, progress, revision, collection } = content
+  const summary = { id, title, createdAt, updatedAt, pages, paper, favorite, archived, trashed, progress, revision, collection }
   if (source) {
     const { blob, ...metadata } = source
     summary.source = { ...metadata, size: blob.size }
@@ -279,6 +288,11 @@ function decodeBase64(value) {
 }
 
 export async function exportArchive(document) {
+  const content = await encodeDocument(document)
+  return new Blob([JSON.stringify({ format: 'folisway', version: 1, document: content })], { type: archiveType })
+}
+
+async function encodeDocument(document) {
   const { source, revision, ...content } = validateDocument(document)
   if (source) {
     const { blob, ...metadata } = source
@@ -289,20 +303,28 @@ export async function exportArchive(document) {
       data: encodeBase64(bytes),
     }
   }
-  return new Blob([JSON.stringify({ format: 'folisway', version: 1, document: content })], { type: archiveType })
+  return content
 }
 
 export async function importArchive(file) {
-  let archive
-  try {
-    archive = JSON.parse(await file.text())
-  } catch {
-    throw new Error('The file is not a readable Folisway backup.')
-  }
+  const archive = await parseBackup(file)
   if (archive?.format !== 'folisway' || archive.version !== 1 || !isRecord(archive.document)) {
     throw new Error('This Folisway backup format or version is unsupported.')
   }
-  const { source, revision, ...document } = archive.document
+  return decodeDocument(archive.document)
+}
+
+async function parseBackup(file) {
+  try {
+    return JSON.parse(await file.text())
+  } catch {
+    throw new Error('The file is not a readable Folisway backup.')
+  }
+}
+
+async function decodeDocument(archiveDocument) {
+  if (!isRecord(archiveDocument)) throw new Error('The backup contains an invalid document.')
+  const { source, revision, ...document } = archiveDocument
   if (source !== undefined) {
     if (!isRecord(source) || typeof source.type !== 'string') throw new Error('The original file metadata is invalid.')
     const { data, ...metadata } = source
@@ -313,4 +335,61 @@ export async function importArchive(file) {
     document.source = { ...metadata, blob: new Blob([bytes], { type: source.type }) }
   }
   return validateDocument(document)
+}
+
+export async function exportLibraryBackup() {
+  const [records, sources, blocks] = await transaction(['documents', 'sources', 'blocks'], 'readonly',
+    (documents, originals, blockStore) => [documents.getAll(), originals.getAll(), blockStore.getAll()])
+  const originals = new Map(sources.map(row => [row.id, row.source]))
+  const byDocument = Map.groupBy(blocks, row => row.documentId)
+  const parts = [`{"format":"${libraryBackupFormat}","version":1,"documents":[`]
+  for (const [index, record] of records.entries()) {
+    const document = assembleDocument(record, originals.get(record.id), byDocument.get(record.id) ?? [])
+    if (index) parts.push(',')
+    parts.push(JSON.stringify(await encodeDocument(document)))
+  }
+  parts.push(']}')
+  return new Blob(parts, { type: libraryBackupType })
+}
+
+export async function restoreLibraryBackup(file, { signal, onProgress } = {}) {
+  signal?.throwIfAborted()
+  const archive = await parseBackup(file)
+  if (archive?.format !== libraryBackupFormat || archive.version !== 1 || !Array.isArray(archive.documents)) {
+    throw new Error('This Folisway library backup format or version is unsupported.')
+  }
+  const documents = []
+  const backupIds = new Set()
+  onProgress?.(0, archive.documents.length)
+  for (const entry of archive.documents) {
+    signal?.throwIfAborted()
+    const document = await decodeDocument(entry)
+    if (backupIds.has(document.id)) throw new Error('The library backup contains duplicate document IDs.')
+    backupIds.add(document.id)
+    documents.push(document)
+    onProgress?.(documents.length, archive.documents.length)
+  }
+  signal?.throwIfAborted()
+  await transaction([...stores, 'blocks'], 'readwrite', (records, sources, summaries, blocks) => {
+    const existing = records.getAllKeys()
+    existing.onsuccess = () => {
+      const occupied = new Set(existing.result)
+      const reserved = new Set([...occupied, ...backupIds])
+      for (const { id, source, blocks: contents, ...metadata } of documents) {
+        let restoredId = id
+        if (occupied.has(id)) {
+          do restoredId = crypto.randomUUID()
+          while (reserved.has(restoredId))
+          reserved.add(restoredId)
+        }
+        const record = { ...metadata, id: restoredId, revision: 1, blockIds: contents.map(block => block.id) }
+        records.add(record)
+        if (source) sources.add({ id: restoredId, source })
+        summaries.add(summarize(record, source))
+        for (const block of contents) putBlock(blocks, restoredId, block)
+      }
+    }
+    return []
+  })
+  return { count: documents.length }
 }

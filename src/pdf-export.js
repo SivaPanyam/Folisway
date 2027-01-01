@@ -38,13 +38,14 @@ export async function createPdf(record, fontBytes, { annotated = false } = {}) {
       for (const range of notes) {
         const start = Math.max(line.start, range.start)
         const end = Math.min(line.end, range.end)
-        if (start < end) page.drawRectangle({
-          x: margin + measure(text.slice(line.start, start)),
-          y: y - size * 1.2,
-          width: measure(text.slice(start, end)),
-          height: size * 1.2,
-          color: highlight,
-        })
+        if (start >= end) continue
+        const x = margin + measure(text.slice(line.start, start))
+        const width = measure(text.slice(start, end))
+        if (range.kind === 'highlight') page.drawRectangle({ x, y: y - size * 1.2, width, height: size * 1.2, color: highlight })
+        else {
+          const baseline = y - size * (range.kind === 'underline' ? 1.08 : 0.72)
+          page.drawLine({ start: { x, y: baseline }, end: { x: x + width, y: baseline }, color: ink, thickness: 0.75 })
+        }
       }
       if (line.text) page.drawText(printable(line.text), { x: margin, y: y - size, size, font, color: ink })
       y -= lineHeight
@@ -57,13 +58,13 @@ export async function createPdf(record, fontBytes, { annotated = false } = {}) {
   if (annotated) {
     for (const note of record.annotations ?? []) {
       const resolution = resolveAnnotation(note, blocks)
-      if (resolution.state === 'resolved' && note.kind === 'highlight') {
+      if (resolution.state === 'resolved' && ['highlight', 'underline', 'strikethrough'].includes(note.kind)) {
         for (const range of resolution.ranges) {
           if (!resolvedNotes.has(range.blockId)) resolvedNotes.set(range.blockId, [])
-          resolvedNotes.get(range.blockId).push(range)
+          resolvedNotes.get(range.blockId).push({ ...range, kind: note.kind })
         }
       }
-      if (note.kind === 'comment' || resolution.state === 'unresolved') {
+      if (['comment', 'bookmark', 'important', 'flashcard'].includes(note.kind) || resolution.state === 'unresolved') {
         appendix.push((resolution.state === 'unresolved' ? 'Unresolved ' : '') + note.kind + ': ' + (note.text || note.quote || note.kind))
       }
     }

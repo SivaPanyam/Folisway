@@ -11,4 +11,6 @@ npm run desktop:check
 npm run desktop:build
 ```
 
-Use `npm.cmd` in PowerShell if its execution policy blocks `npm.ps1`. The bundle targets are a Windows NSIS installer, a Debian package, and a macOS app bundle. The desktop CI matrix compiles local executables on Windows, Linux, and macOS; packaging, signing, and launch smoke tests still require separate verification.
+Use `npm.cmd` in PowerShell if its execution policy blocks `npm.ps1`. Select the platform bundle explicitly with `npm run desktop:build -- --bundles nsis` on Windows, `--bundles deb` on Linux, or `--bundles app` on macOS.
+
+The desktop CI matrix compiles on Windows, Linux, and macOS. It also requests the corresponding unsigned debug bundle. See GitHub Actions for the packaging result on a specific commit. Signing and launch smoke tests remain separate release gates.

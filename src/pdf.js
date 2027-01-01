@@ -2,6 +2,7 @@ import { AnnotationMode, getDocument, GlobalWorkerOptions, OPS, VerbosityLevel }
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url&no-inline';
 import { reconstructPage } from './pdf-geometry.js';
 import { markRepeatedMargins } from './pdf-margins.js';
+import { addPdfSemantics } from './pdf-semantics.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -109,7 +110,7 @@ export async function readPdf(file, { signal, onProgress } = {}) {
       page.cleanup();
       onProgress?.(pageNumber, pdf.numPages);
     }
-    return { blocks: markRepeatedMargins(blocks, pageProperties), pages: pdf.numPages, pageProperties };
+    return { blocks: addPdfSemantics(markRepeatedMargins(blocks, pageProperties)), pages: pdf.numPages, pageProperties };
   });
 }
 

@@ -15,7 +15,8 @@
       "name": "Library, search, collections and trash",
       "status": "Partially implemented",
       "evidence": [
-        "src/main.js"
+        "src/main.js",
+        "scripts/storage-check.js"
       ]
     },
     {
@@ -103,7 +104,8 @@
       "status": "Partially implemented",
       "evidence": [
         "src/pdf-export.js",
-        "scripts/browser-check.js"
+        "scripts/browser-check.js",
+        "docs/file-format.md"
       ]
     },
     {
@@ -118,10 +120,10 @@
     {
       "id": "desktop",
       "name": "Tauri packaging for Windows, Linux and macOS",
-      "status": "Implemented but unverified",
+      "status": "Partially implemented",
       "evidence": [
         "docs/desktop.md",
-        ".github/workflows/desktop.yml"
+        "https://github.com/SivaPanyam/Folisway/actions/runs/53128230670"
       ]
     },
     {

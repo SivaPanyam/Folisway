@@ -122,6 +122,7 @@ button.primary:hover { background: #244635; }
   background-size: .7em .7em;
 }
 .block { margin-block: 1em; }
+.paper.continuous > .block { content-visibility: auto; contain-intrinsic-size: auto 7rem; }
 .block p, .block h2 { white-space: pre-wrap; margin: 0; }
 .block textarea { display: block; width: 100%; resize: vertical; color: var(--ink); }
 .block textarea + p, .block textarea + h2 { display: none; }
@@ -133,6 +134,13 @@ button.primary:hover { background: #244635; }
 .block canvas, .source-panel canvas { display: block; max-width: 100%; height: auto; }
 .source-panel summary { cursor: pointer; }
 .source-panel .actions { margin-block: .55rem; }
+.table-cells table { width: 100%; border-collapse: collapse; font-size: .88em; }
+.table-cells td { border: 1px solid var(--border); padding: .35rem; }
+.table-cells input { width: 100%; min-width: 3rem; }
+.selection-tools { max-width: 100%; }
+.selection-tools summary { cursor: pointer; }
+.block :is(h3,h4,h5,h6) { line-height: 1.2; margin: .25em 0; white-space: pre-wrap; }
+.block textarea + :is(h3,h4,h5,h6) { display: none; }
 .comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1rem; margin-top: 1.2rem; }
 .comparison .paper { margin: 0; }
 .compare-source { background: var(--surface); border: 1px solid var(--border); padding: 1rem; border-radius: .5rem; }
@@ -145,6 +153,7 @@ button.primary:hover { background: #244635; }
 mark { color: #242723; background: #ffe79a; }
 .notifications { padding-bottom: 1rem; }
 @media print {
+  .paper.continuous > .block { content-visibility: visible; }
   :root, .paper { background: white !important; color: black !important; }
   .masthead, .reader-heading, .notifications, .paper button, .paper textarea, .annotation-tools, .block-order, .notes { display: none !important; }
   .paper, main { border: 0; padding: 0; margin: 0; width: 100%; }
@@ -187,7 +196,8 @@ mark { color: #242723; background: #ffe79a; }
 .reader-settings summary { cursor: pointer; margin-bottom: .4rem; }
 .reader-settings > .field { margin-bottom: .55rem; }
 .pager { justify-content: center; margin-block-start: 1.25rem; }
-.reading-deck { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 800px; margin-inline: auto; }
+.reading-deck { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 800px; margin-inline: auto; touch-action: pan-y; }
+.pager input { width: 5.25rem; }
 .reading-deck.spread { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
 .reading-sheet { display: flex; flex-direction: column; align-self: start; width: 100%; margin-block-start: 1rem; }
 .reading-sheet > * { flex-shrink: 0; }
@@ -214,7 +224,8 @@ mark { color: #242723; background: #ffe79a; }
   .as-list p { grid-column: 2; grid-row: 3; }
 }
 @media print {
-  .document-tabs, .pager, .focus-exit, .compare-source { display: none !important; }
+  .document-tabs, .pager, .focus-exit, .compare-source, .table-cells { display: none !important; }
+  .block textarea + :is(h3,h4,h5,h6) { display: block; }
   .comparison { display: block; }
   .reading-deck, .reading-deck.spread { display: block; }
   .reading-sheet[hidden] { display: block !important; }

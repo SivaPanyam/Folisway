@@ -8,7 +8,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04, macos-latest]
+        include:
+          - os: windows-latest
+            bundle: nsis
+          - os: ubuntu-24.04
+            bundle: deb
+          - os: macos-latest
+            bundle: app
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -23,3 +29,4 @@ jobs:
       - run: rustup update stable
       - run: npm ci
       - run: npm run desktop:check
+      - run: npm run desktop:build -- --debug --bundles ${{ matrix.bundle }}

@@ -75,24 +75,29 @@ function readingBands(rows) {
   return bands;
 }
 
-function separatedStarts(row) {
-  const starts = [];
+function separatedCells(row) {
+  const cells = [];
   let right = -Infinity;
   for (const run of [...row.runs].sort(horizontalOrder)) {
-    if (run.x - right > Math.max(14, row.height * 1.5)) starts.push(run.x);
+    if (!cells.length || run.x - right > Math.max(14, row.height * 1.5)) cells.push([]);
+    cells.at(-1).push(run);
     right = Math.max(right, run.x + run.width);
   }
-  return starts;
+  return cells;
 }
 
-function hasAlignedCellRows(rows) {
-  if (rows.length < 3 || rows.length > 12) return false;
-  const starts = rows.map(separatedStarts).filter((positions) => positions.length >= 3);
+function alignedCellRows(rows) {
+  if (rows.length < 3 || rows.length > 12) return [];
   const required = Math.max(3, Math.ceil(rows.length * 0.6));
-  if (starts.length < required) return false;
+  const candidates = rows.map((row) => ({ row, cells: separatedCells(row) })).filter(({ cells }) => cells.length >= 3);
+  if (candidates.length < required) return [];
   const tolerance = Math.max(4, median(rows.map((row) => row.height)) * 0.6);
-  return starts.some((anchor) => starts.filter((positions) => positions.length === anchor.length
-    && positions.every((x, index) => Math.abs(x - anchor[index]) <= tolerance)).length >= required);
+  for (const { cells: anchor } of candidates) {
+    const aligned = candidates.filter(({ cells }) => cells.length === anchor.length
+      && cells.every(([run], index) => Math.abs(run.x - anchor[index][0].x) <= tolerance));
+    if (aligned.length >= required) return aligned;
+  }
+  return [];
 }
 
 function orderRows(rows, gutter) {
@@ -119,6 +124,7 @@ function lineFromRow(row) {
   const leftToRight = [...row.runs].sort(horizontalOrder);
   const rightToLeft = leftToRight.every((run) => run.direction === 'rtl');
   const ordered = rightToLeft ? leftToRight.reverse() : leftToRight;
+  const offsets = row.tableRow ? new Map() : undefined;
   let text = '';
   let previous;
   for (const run of ordered) {
@@ -128,10 +134,27 @@ function lineFromRow(row) {
     if (gap >= Math.min(run.height, previous?.height ?? run.height) * 0.16 && !text.endsWith(' ') && !run.raw.startsWith(' ')) {
       text += ' ';
     }
+    const start = text.length;
     text += normalizePdfText(run.raw);
+    offsets?.set(run, { start, end: text.length });
     previous = run;
   }
-  return { ...row, runs: ordered, text: text.trim(), x: Math.min(...ordered.map((run) => run.x)) };
+  const line = { ...row, runs: ordered, text: text.trim(), x: Math.min(...ordered.map((run) => run.x)) };
+  if (row.tableRow) {
+    const leadingWhitespace = text.length - text.trimStart().length;
+    const groups = rightToLeft ? row.tableRow.cells.toReversed() : row.tableRow.cells;
+    const cells = groups.map((runs, index) => {
+      const starts = runs.map((run) => offsets.get(run).start);
+      const ends = runs.map((run) => offsets.get(run).end);
+      const groupStart = Math.min(...starts);
+      const slice = text.slice(groupStart, Math.max(...ends));
+      const value = slice.trim();
+      const start = Math.min(line.text.length, Math.max(0, groupStart + slice.length - slice.trimStart().length - leadingWhitespace));
+      return { column: index + 1, text: value, start, end: start + value.length };
+    });
+    line.tableRow = { ...row.tableRow, cells };
+  }
+  return line;
 }
 
 function joinLines(previous, next) {
@@ -142,7 +165,16 @@ function joinLines(previous, next) {
 
 export function reconstructPage(runs, page, width) {
   const rows = groupRows(runs);
-  const ordered = readingBands(rows).flatMap((band) => orderRows(band, hasAlignedCellRows(band) ? undefined : locateGutter(band, width)));
+  let tableNumber = 0;
+  const ordered = readingBands(rows).flatMap((band) => {
+    const aligned = alignedCellRows(band);
+    if (!aligned.length) return orderRows(band, locateGutter(band, width));
+    const tableId = `page-${page}-table-${++tableNumber}`;
+    const tableRows = new Map(aligned.map(({ row, cells }, index) => [row, {
+      tableId, row: index + 1, columnCount: cells.length, cells,
+    }]));
+    return band.map((row) => tableRows.has(row) ? { ...row, tableRow: tableRows.get(row) } : row);
+  });
   const lines = ordered.map(lineFromRow).filter((line) => line.text);
   if (!lines.length) {
     return [{ id: `page-${page}-original`, kind: 'fallback', page, text: 'No editable text was found. Open the original page to view its contents.' }];
@@ -157,11 +189,19 @@ export function reconstructPage(runs, page, width) {
     const continues = current?.kind === 'paragraph' && kind === current.kind && gap > 0
       && gap <= Math.max(line.height, previous.height) * 1.7
       && Math.abs(line.x - previous.x) <= line.height * 1.25 && line.column === previous.column;
+    let offset = 0;
     if (continues) {
-      current.text += joinLines(previous, line) + line.text;
+      const separator = joinLines(previous, line);
+      offset = current.text.length + separator.length;
+      current.text += separator + line.text;
       current.source.runs.push(...line.runs);
     } else {
       blocks.push({ id: `page-${page}-block-${blocks.length + 1}`, kind, text: line.text, page, source: { runs: [...line.runs] } });
+    }
+    if (line.tableRow) {
+      const block = blocks.at(-1);
+      const cells = line.tableRow.cells.map((cell) => ({ ...cell, start: cell.start + offset, end: cell.end + offset }));
+      (block.tableRows ??= []).push({ ...line.tableRow, cells });
     }
     previous = line;
   }

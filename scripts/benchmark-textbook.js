@@ -136,7 +136,8 @@ function evaluateText(truth, pages) {
     wordTotal: 0, wordHits: 0, charTotal: 0, charHits: 0,
     markerTotal: 0, markerHits: 0, pairTotal: 0, pairHits: 0,
     columnPairTotal: 0, columnPairHits: 0, orderedPages: 0,
-    headingTotal: 0, headingsFound: 0, headingHits: 0,
+    headingTotal: 0, headingsFound: 0, headingHits: 0, levelOneHits: 0,
+    tableRowTotal: 0, tableRowsFound: 0, tableCellTotal: 0, tableCellHits: 0,
     marginTotal: 0, marginHits: 0, falseFallbacks: 0,
     regions: Object.fromEntries(['scan', 'image', 'diagram', 'table'].map(region => [region, { total: 0, fallback: 0 }])),
     orderByLayout: {},
@@ -187,9 +188,19 @@ function evaluateText(truth, pages) {
       scores.headingTotal += 1
       scores.headingsFound += headings.length
       scores.headingHits += Number(headings.some(({ text }) => text === known.text[1]))
+      scores.levelOneHits += Number(headings.some(({ text, headingLevel }) => text === known.text[1] && headingLevel === 1))
       scores.marginTotal += 2
       scores.marginHits += Number(blocks.some(({ text, repeatedMargin }) => text === 'RIDGE FIELD MANUAL' && repeatedMargin?.kind === 'header'))
       scores.marginHits += Number(blocks.some(({ text, repeatedMargin }) => text === `Page ${index + 1} of 1000` && repeatedMargin?.kind === 'footer'))
+    }
+    const tableRows = blocks.flatMap(({ tableRows }) => tableRows ?? [])
+    scores.tableRowsFound += tableRows.length
+    if (known.region === 'table') {
+      const expectedCells = known.markers.filter((marker) => /t\d[abc]$/u.test(marker))
+      const recoveredCells = tableRows.flatMap(({ cells }) => cells.map(({ text }) => text.split(' ')[0]))
+      scores.tableRowTotal += expectedCells.length / 3
+      scores.tableCellTotal += expectedCells.length
+      scores.tableCellHits += matchedItems(expectedCells, recoveredCells)
     }
   }
   return scores
@@ -223,7 +234,9 @@ try {
       const result = await readPdf(file, { onProgress: (done) => { if (done === 1) firstPage = performance.now() } })
       const elapsed = Math.round(performance.now() - started)
       const pages = Array.from({ length: size }, () => [])
-      for (const { page, kind, text, repeatedMargin } of result.blocks) pages[page - 1].push({ kind, text, repeatedMargin })
+      for (const { page, kind, text, repeatedMargin, headingLevel, tableRows } of result.blocks) {
+        pages[page - 1].push({ kind, text, repeatedMargin, headingLevel, tableRows })
+      }
       return { pageCount: result.pages, pageMetadata: result.pageProperties.length, pages, elapsed, firstPage: Math.round(firstPage - started) }
     }, { pdfModule, encoded: source.toString('base64'), size })
     assert.equal(result.pageCount, size)

@@ -5,8 +5,8 @@ import { attachAnnotation, remapAnnotations, resolveAnnotation } from './anchors
 import { measureReadingPages } from './layout-reader.js'
 import { readPreferences, savePreferences, validateTheme } from './preferences.js'
 import {
-  createDocument, deleteDocument, exportArchive, findDocumentByFingerprint, fingerprintSource, importArchive,
-  listDocuments, loadDocument, saveDocument, updateDocument,
+  createDocument, deleteDocument, exportArchive, exportLibraryBackup, findDocumentByFingerprint, fingerprintSource,
+  importArchive, listDocuments, loadDocument, restoreLibraryBackup, saveDocument, updateDocument,
 } from './library.js'
 
 const workspace = document.querySelector('#workspace')
@@ -36,8 +36,10 @@ let currentPage = 0
 let revealBlock = () => {}
 let readerResize
 let compareOriginal = false
+let comparePage = 1
 let readerSettingsOpen
 let listLayout = false
+let sortOrder = 'recent'
 const tabs = new Map()
 
 function element(tag, text, className) {
@@ -228,7 +230,7 @@ async function library() {
   const description = element('div')
   description.append(element('h1', 'Your library'))
   const actions = element('div', undefined, 'actions')
-  actions.append(button('New notebook', createNotebook), button('Import files', () => picker.click(), 'primary'))
+  actions.append(button('Library settings', librarySettings), button('New notebook', createNotebook), button('Import files', () => picker.click(), 'primary'))
   toolbar.append(description, actions)
   const filters = element('div', undefined, 'actions filters')
   const search = element('input')
@@ -242,8 +244,11 @@ async function library() {
   const navigation = element('nav', undefined, 'collections-nav')
   navigation.setAttribute('aria-label', 'Library views')
   const shelf = element('div', undefined, 'shelf')
-  const modes = { library: 'All documents', favorites: 'Favorites', archive: 'Archive', trash: 'Trash' }
-  for (const [value, label] of Object.entries(modes)) {
+  const collections = [...new Set(entries.filter(entry => !entry.archived && !entry.trashed).map(entry => entry.collection).filter(Boolean))].sort()
+  const modes = [['library', 'All documents'], ['favorites', 'Favorites'], ['archive', 'Archive'], ['trash', 'Trash']]
+  modes.push(...collections.map(name => ['collection:' + name, name]))
+  if (!modes.some(([value]) => value === filter)) filter = 'library'
+  for (const [value, label] of modes) {
     const control = button(label, () => { filter = value; updateCollection() })
     control.dataset.filter = value
     navigation.append(control)
@@ -254,9 +259,13 @@ async function library() {
     }
     collection.classList.toggle('as-list', listLayout)
     collection.replaceChildren()
-    const documents = entries.filter(entry => entry.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+    const documents = entries.filter(entry => [entry.title, entry.collection ?? '', entry.source?.name ?? '']
+      .some(text => text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
       && (filter === 'trash' ? entry.trashed : !entry.trashed
-        && (filter === 'archive' ? entry.archived : !entry.archived && (filter !== 'favorites' || entry.favorite))))
+        && (filter === 'archive' ? entry.archived : !entry.archived && (filter !== 'favorites' || entry.favorite)
+          && (!filter.startsWith('collection:') || entry.collection === filter.slice('collection:'.length)))))
+    if (sortOrder === 'title') documents.sort((first, second) => first.title.localeCompare(second.title))
+    if (sortOrder === 'added') documents.sort((first, second) => second.createdAt.localeCompare(first.createdAt))
     if (!documents.length) {
       const empty = element('div', undefined, 'empty')
       empty.append(element('h2', entries.length ? 'No matching documents' : 'Make this space yours'),
@@ -275,7 +284,10 @@ async function library() {
     }
   }
   search.addEventListener('input', () => { query = search.value; updateCollection() })
-  filters.append(field('Search', search), choices('Layout', { grid: 'Grid', list: 'List' }, listLayout ? 'list' : 'grid', value => {
+  filters.append(field('Search', search), choices('Sort by', { recent: 'Recently updated', title: 'Title', added: 'Recently added' }, sortOrder, value => {
+    sortOrder = value
+    updateCollection()
+  }), choices('Layout', { grid: 'Grid', list: 'List' }, listLayout ? 'list' : 'grid', value => {
     listLayout = value === 'list'
     updateCollection()
   }))
@@ -289,6 +301,39 @@ async function library() {
   libraryLayout.append(navigation, shelf)
   workspace.replaceChildren(tabBar(), toolbar, libraryLayout)
   updateCollection()
+}
+
+function librarySettings() {
+  const dialog = element('dialog', undefined, 'theme-studio')
+  dialog.setAttribute('aria-label', 'Library settings')
+  const message = element('p')
+  message.setAttribute('role', 'status')
+  const usage = element('p')
+  dialog.append(element('h2', 'Library settings'),
+    element('p', 'Documents and original files are stored on this device. Backups contain your original files and edits.'),
+    usage, message,
+    button('Export library backup', async () => {
+      try {
+        message.textContent = 'Preparing backup…'
+        download(await exportLibraryBackup(), 'folisway-library.fsway-library')
+        message.textContent = 'Library backup prepared.'
+      } catch (error) {
+        message.textContent = error.message
+      }
+    }),
+    button('Restore library backup', () => { dialog.close(); picker.click() }),
+    button('Close', () => dialog.close()))
+  const license = element('a', 'Liberation font license')
+  license.href = './licenses/liberation.txt'
+  license.download = 'liberation-license.txt'
+  dialog.append(element('div'))
+  dialog.lastElementChild.append(license)
+  navigator.storage?.estimate().then(estimate => {
+    if (estimate.usage !== undefined) usage.textContent = 'This site uses approximately ' + (estimate.usage / 1048576).toFixed(1) + ' MiB of local storage.'
+  }).catch(() => {})
+  dialog.addEventListener('close', () => dialog.remove(), { once: true })
+  document.body.append(dialog)
+  dialog.showModal()
 }
 
 async function createNotebook() {
@@ -306,6 +351,7 @@ async function open(id, mode = 'read') {
   if (!document) throw new Error('This document could not be found.')
   current = document
   compareOriginal = false
+  comparePage = 1
   readerSettingsOpen = undefined
   tabs.set(id, document.title)
   currentPage = 0
@@ -361,11 +407,15 @@ async function downloadPdf(record, annotated) {
   download(new Blob([bytes], { type: 'application/pdf' }), record.title + (annotated ? '-annotated.pdf' : '.pdf'))
 }
 
-function notes(document, block, container) {
-  for (const annotation of document.annotations ?? []) {
-    if (annotation.blockId !== block.id) continue
-    const item = element('li', annotation.kind === 'comment' ? annotation.text : annotation.quote || 'Bookmark')
+function notes(document, block, container, annotations) {
+  for (const annotation of annotations) {
+    const item = element('li', annotation.text || annotation.quote || block.text.slice(0, 80) || annotation.kind)
     item.prepend(element('strong', annotation.kind + ' '))
+    if (annotation.kind === 'flashcard' && typeof annotation.answer === 'string') {
+      const answer = element('details')
+      answer.append(element('summary', 'Reveal answer'), element('p', annotation.answer))
+      item.append(answer)
+    }
     item.append(button('Remove', async () => {
       document.annotations = document.annotations.filter(entry => entry.id !== annotation.id)
       resetHistory()
@@ -377,26 +427,34 @@ function notes(document, block, container) {
 }
 
 function addNote(document, block, textNode, kind) {
-  const selection = window.getSelection()
-  const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined
-  const inside = range && textNode.contains(range.startContainer) && textNode.contains(range.endContainer)
-  if (kind === 'highlight' && (!inside || range.collapsed)) {
+  const passage = selectedText(textNode)
+  if (['highlight', 'underline', 'strikethrough', 'flashcard'].includes(kind) && !passage) {
     report('Select text within this block first.')
     return
   }
-  const text = kind === 'comment' ? window.prompt('Comment')?.trim() : undefined
-  if (kind === 'comment' && !text) return
+  const prompt = { comment: 'Comment', flashcard: 'Flashcard question' }[kind]
+  const text = prompt ? window.prompt(prompt)?.trim() : undefined
+  if (prompt && !text) return
   let annotation = { id: crypto.randomUUID(), kind, blockId: block.id }
   if (text) annotation.text = text
-  if (inside && !range.collapsed) {
-    const before = documentRange(textNode, range)
-    annotation = attachAnnotation(annotation, block, before, before + range.toString().length)
+  if (passage) {
+    annotation = attachAnnotation(annotation, block, passage.start, passage.end)
+    if (kind === 'flashcard') annotation.answer = passage.text
   } else {
     annotation = attachAnnotation(annotation, block)
   }
   document.annotations = [...(document.annotations ?? []), annotation]
   resetHistory()
   return persist(document).then(reader)
+}
+
+function selectedText(node) {
+  const selection = window.getSelection()
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined
+  if (!range || range.collapsed || !node.contains(range.startContainer) || !node.contains(range.endContainer)) return
+  const text = range.toString()
+  const start = documentRange(node, range)
+  return { text, start, end: start + text.length }
 }
 
 function documentRange(node, range) {
@@ -420,16 +478,57 @@ function reattach(record, block, node) {
   return persist(record).then(reader)
 }
 
-function showText(node, block, highlights) {
-  highlights.sort((a, b) => a.start - b.start)
-  let cursor = 0
-  for (const note of highlights) {
-    if (note.end <= cursor) continue
-    node.append(block.text.slice(cursor, Math.max(cursor, note.start)),
-      element('mark', block.text.slice(Math.max(cursor, note.start), note.end)))
-    cursor = note.end
+function showText(node, block, decorations) {
+  const boundaries = [...new Set([0, block.text.length, ...decorations.flatMap(range => [range.start, range.end])])].sort((a, b) => a - b)
+  const tags = { highlight: 'mark', underline: 'u', strikethrough: 's' }
+  for (let index = 1; index < boundaries.length; index++) {
+    const start = boundaries[index - 1]
+    const end = boundaries[index]
+    let fragment = window.document.createTextNode(block.text.slice(start, end))
+    const kinds = new Set(decorations.filter(range => range.start <= start && range.end >= end).map(range => range.kind))
+    for (const kind of kinds) {
+      const wrapper = element(tags[kind])
+      wrapper.append(fragment)
+      fragment = wrapper
+    }
+    node.append(fragment)
   }
-  node.append(block.text.slice(cursor))
+}
+
+function selectionTools(record, block, node, index) {
+  const panel = element('details', undefined, 'selection-tools')
+  panel.append(element('summary', 'Selection tools'))
+  const actions = element('div', undefined, 'actions')
+  actions.append(button('Copy selection', async () => {
+    const passage = selectedText(node)
+    if (!passage) throw new Error('Select text within this block first.')
+    await navigator.clipboard.writeText(passage.text)
+    report('Selection copied.')
+  }), button('Replace selection', async () => {
+    const passage = selectedText(node)
+    if (!passage) throw new Error('Select text within this block first.')
+    const value = window.prompt('Replacement text', passage.text)
+    if (value === null || value === passage.text) return
+    const { start, end } = passage
+    const after = { ...block, text: block.text.slice(0, start) + value + block.text.slice(end) }
+    delete after.tableRows
+    const noteChanges = remapAnnotations(record.annotations ?? [], {
+      type: 'edit', before: block, after, change: { start, end, text: value },
+    })
+    await replaceBlocks(record, index, [block], [after], noteChanges)
+  }))
+  for (const [kind, title] of Object.entries({
+    underline: 'Underline', strikethrough: 'Strikethrough', bookmark: 'Bookmark passage',
+    important: 'Mark important', flashcard: 'Create flashcard',
+  })) actions.append(button(title, () => addNote(record, block, node, kind)))
+  if (record.source && block.page) actions.append(button('View original source', () => {
+    compareOriginal = true
+    comparePage = block.page
+    reader()
+    workspace.querySelector('.compare-source button')?.click()
+  }))
+  panel.append(actions)
+  return panel
 }
 
 function addBlock(document, kind) {
@@ -496,6 +595,8 @@ function splitBlock(record, index, at) {
   if (at <= 0 || at >= before.text.length) throw new Error('Place the cursor inside the text to split this block.')
   const left = { ...before, text: before.text.slice(0, at) }
   const right = { ...before, id: crypto.randomUUID(), text: before.text.slice(at), kind: 'paragraph' }
+  delete left.tableRows
+  delete right.tableRows
   const notes = remapAnnotations(record.annotations ?? [], { type: 'split', before, left, right, at })
   return replaceBlocks(record, index, [before], [left, right], notes)
 }
@@ -508,6 +609,7 @@ function mergeBlocks(record, index) {
     text: left.text + separator + right.text,
     mergedSources: [...(left.mergedSources ?? []), { page: right.page, source: right.source }, ...(right.mergedSources ?? [])],
   }
+  delete after.tableRows
   const notes = remapAnnotations(record.annotations ?? [], { type: 'merge', left, right, after, separator })
   const position = record.readingBlockId === right.id ? left.id : record.readingBlockId
   return replaceBlocks(record, index, [left, right], [after], notes, position)
@@ -524,10 +626,15 @@ async function moveBlock(record, index, direction) {
 }
 
 function readingPosition(record, block) {
-  record.readingBlockId = block.id
-  return persist(record).then(() => {
+  const progress = (record.blocks.indexOf(block) + 1) / record.blocks.length
+  return enqueueWrite(async () => {
+    const saved = await updateDocument(record.id, record.revision, { fields: { readingBlockId: block.id, progress } })
+    applyRevision(record, saved)
+    record.readingBlockId = block.id
+    record.progress = progress
     report('Reading position saved.')
     reader()
+    revealBlock(block.id)
     window.document.getElementById('block-' + block.id)?.focus()
   })
 }
@@ -539,7 +646,7 @@ function sourceViewer(record, header) {
   page.type = 'number'
   page.min = '1'
   page.max = String(record.pages)
-  page.value = '1'
+  page.value = String(compareOriginal ? comparePage : 1)
   const controls = element('div', undefined, 'actions')
   const output = element('div')
   controls.append(field('Source page', page), button('Show page', async () => {
@@ -598,6 +705,54 @@ function annotationIndex(record, resolutions) {
   return panel
 }
 
+function tableCells(record, block, index) {
+  if (!Array.isArray(block.tableRows) || !block.tableRows.length) return
+  const rows = block.tableRows.filter(row => Array.isArray(row?.cells) && row.cells.length
+    && row.cells.every(cell => Number.isSafeInteger(cell?.start) && Number.isSafeInteger(cell.end)
+      && cell.start >= 0 && cell.end > cell.start && cell.end <= block.text.length))
+  if (!rows.length) return
+  const panel = element('details', undefined, 'source-panel table-cells')
+  panel.append(element('summary', 'Detected table cells'))
+  const table = element('table')
+  table.setAttribute('aria-label', 'Detected table cells')
+  const body = element('tbody')
+  for (const [rowIndex, row] of rows.entries()) {
+    const tr = element('tr')
+    for (const [columnIndex, cell] of row.cells.entries()) {
+      const td = element('td')
+      const value = block.text.slice(cell.start, cell.end)
+      if (view === 'read') td.textContent = value
+      else {
+        const input = element('input')
+        input.value = value
+        input.setAttribute('aria-label', 'Table row ' + (rowIndex + 1) + ', cell ' + (columnIndex + 1))
+        input.addEventListener('change', async () => {
+          const { start, end } = cell
+          const text = input.value.trim()
+          if (!text || text === value) { input.value = value; return }
+          const delta = text.length - (end - start)
+          const after = { ...block, text: block.text.slice(0, start) + text + block.text.slice(end) }
+          after.tableRows = rows.map(row => ({ ...row, cells: row.cells.map(item => {
+            if (item === cell) return { ...item, text, end: start + text.length }
+            if (item.start >= end) return { ...item, start: item.start + delta, end: item.end + delta }
+            return item
+          }) }))
+          const annotations = remapAnnotations(record.annotations ?? [], {
+            type: 'edit', before: block, after, change: { start, end, text },
+          })
+          await replaceBlocks(record, index, [block], [after], annotations).catch(report)
+        })
+        td.append(input)
+      }
+      tr.append(td)
+    }
+    body.append(tr)
+  }
+  table.append(body)
+  panel.append(table)
+  return panel
+}
+
 function mountPagedReader(paper) {
   const spread = readingMode === 'spread' && window.innerWidth >= 860
   const stride = spread ? 2 : 1
@@ -622,12 +777,22 @@ function mountPagedReader(paper) {
   deck.replaceChildren(...sheets)
   const previous = button('Previous page', () => show(currentPage - stride))
   const next = button('Next page', () => show(currentPage + stride))
+  const jump = element('input')
+  jump.type = 'number'
+  jump.min = '1'
+  jump.max = String(sheets.length)
+  jump.addEventListener('change', () => show(jump.valueAsNumber - 1))
   function show(page) {
+    if (!Number.isFinite(page)) {
+      jump.value = String(currentPage + 1)
+      return
+    }
     currentPage = Math.max(0, Math.min(Math.floor((sheets.length - 1) / stride) * stride, Math.floor(page / stride) * stride))
     sheets.forEach((sheet, index) => { sheet.hidden = index < currentPage || index >= currentPage + stride })
     previous.disabled = currentPage === 0
     next.disabled = currentPage + stride >= sheets.length
     const end = Math.min(sheets.length, currentPage + stride)
+    jump.value = String(currentPage + 1)
     indicator.textContent = (stride === 2 && end > currentPage + 1 ? (currentPage + 1) + '–' + end : currentPage + 1)
       + ' / ' + sheets.length
   }
@@ -636,7 +801,7 @@ function mountPagedReader(paper) {
     const page = Number(block?.closest('.reading-sheet')?.dataset.page)
     if (Number.isInteger(page)) show(page - 1)
   }
-  pager.append(previous, indicator, next)
+  pager.append(previous, indicator, next, field('Go to page', jump))
   deck.tabIndex = 0
   deck.setAttribute('aria-label', 'Reading surface')
   deck.addEventListener('keydown', event => {
@@ -644,12 +809,59 @@ function mountPagedReader(paper) {
     event.preventDefault()
     show(currentPage + (event.key === 'ArrowLeft' ? -stride : stride))
   })
+  let swipe
+  deck.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') swipe = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  })
+  deck.addEventListener('pointercancel', () => { swipe = undefined })
+  deck.addEventListener('pointerup', event => {
+    if (event.pointerId !== swipe?.id) return
+    const dx = event.clientX - swipe.x
+    const dy = event.clientY - swipe.y
+    swipe = undefined
+    if (Math.abs(dx) >= 70 && Math.abs(dx) > Math.abs(dy) * 1.5) show(currentPage + (dx < 0 ? stride : -stride))
+  })
   show(currentPage)
   const width = workspace.clientWidth
   readerResize = new ResizeObserver(() => {
     if (workspace.clientWidth !== width) reader()
   })
   readerResize.observe(workspace)
+}
+
+function documentSearch(record) {
+  const panel = element('details', undefined, 'source-panel')
+  panel.append(element('summary', 'Find in document'))
+  const search = element('input')
+  search.type = 'search'
+  const results = element('ol')
+  const count = element('p')
+  count.setAttribute('role', 'status')
+  search.addEventListener('input', () => {
+    const query = search.value.trim().toLocaleLowerCase()
+    results.replaceChildren()
+    count.textContent = ''
+    if (!query) return
+    let matches = 0
+    for (const block of record.blocks) {
+      if (block.repeatedMargin && !record.showRepeatedMargins) continue
+      const at = block.text.toLocaleLowerCase().indexOf(query)
+      if (at === -1) continue
+      matches++
+      if (matches > 100) continue
+      const item = element('li')
+      const start = Math.max(0, at - 28)
+      const end = Math.min(block.text.length, at + query.length + 45)
+      item.append(button((start ? '…' : '') + block.text.slice(start, end) + (end < block.text.length ? '…' : ''), () => {
+        revealBlock(block.id)
+        window.document.getElementById('block-' + block.id)?.focus()
+      }))
+      results.append(item)
+    }
+    count.textContent = matches + (matches === 1 ? ' matching block' : ' matching blocks') + (matches > 100 ? '. Showing the first 100.' : '.')
+  })
+  panel.append(field('Search text', search), count, results)
+  return panel
 }
 
 function reader() {
@@ -665,6 +877,22 @@ function reader() {
     tabs.set(document.id, document.title)
     persist(document).catch(report)
   })
+  const collection = element('input')
+  collection.maxLength = 80
+  collection.value = document.collection ?? ''
+  collection.addEventListener('change', async () => {
+    const value = collection.value.trim()
+    try {
+      await finishEditing()
+      const updated = await enqueueWrite(() => updateDocument(document.id, document.revision, { fields: { collection: value } }))
+      applyRevision(document, updated)
+      document.collection = value
+      collection.value = value
+    } catch (error) {
+      collection.value = document.collection ?? ''
+      report(error)
+    }
+  })
   const actions = element('div', undefined, 'actions')
   actions.append(button('Library', library),
     button(view === 'read' ? 'Edit' : 'Read', async () => { await finishEditing(); view = view === 'read' ? 'edit' : 'read'; reader() }, 'primary'),
@@ -674,6 +902,12 @@ function reader() {
     button('Export text', () => download(new Blob([document.blocks.map(block => block.text).join('\n\n')], { type: 'text/plain' }), document.title + '.txt')))
   if (document.source) actions.append(button('Download original', () => download(document.source.blob, document.source.name)))
   if (document.annotations?.length) actions.append(button('Download annotated PDF', () => downloadPdf(document, true)))
+  if (!document.trashed) actions.append(button('Duplicate document', async () => {
+    await finishEditing()
+    const copy = { ...document, id: crypto.randomUUID(), revision: undefined, title: document.title + ' (copy)' }
+    await persist(copy)
+    await open(copy.id, view)
+  }))
   if (document.readingBlockId) actions.append(button('Resume reading', () => {
     revealBlock(document.readingBlockId)
     const block = window.document.getElementById('block-' + document.readingBlockId)
@@ -682,6 +916,7 @@ function reader() {
   }))
   const controls = element('div', undefined, 'actions controls')
   const paper = element('article', undefined, 'paper')
+  if (view === 'read' && readingMode === 'continuous' && !compareOriginal) paper.classList.add('continuous')
   const restyle = () => {
     paper.dataset.theme = theme
     paper.dataset.paper = document.paper ?? 'plain'
@@ -719,9 +954,10 @@ function reader() {
   const settings = element('details', undefined, 'reader-settings')
   settings.open = workspace.querySelector('.reader-settings')?.open ?? readerSettingsOpen ?? window.innerWidth >= 700
   settings.addEventListener('toggle', () => { if (settings.isConnected) readerSettingsOpen = settings.open })
-  settings.append(element('summary', 'Document settings'), field('Title', title), controls)
+  settings.append(element('summary', 'Document settings'), field('Title', title), field('Collection', collection), controls)
   header.append(actions, settings, saveIndicator)
   if (view === 'read') {
+    header.append(documentSearch(document))
     controls.append(
       choices('Reading layout', { continuous: 'Continuous', page: 'Single page', spread: 'Two-page spread' }, readingMode, value => {
         readingMode = value
@@ -789,24 +1025,30 @@ function reader() {
   }
   paper.append(element('h1', document.title))
   restyle()
-  const highlights = new Map()
+  const decorations = new Map()
   const blocksById = new Map(document.blocks.map(block => [block.id, block]))
   const resolutions = new Map()
+  const notesByBlock = new Map()
   for (const annotation of document.annotations ?? []) {
     const resolution = resolveAnnotation(annotation, blocksById)
     resolutions.set(annotation.id, resolution)
-    if (annotation.kind !== 'highlight') continue
+    const locations = new Set(resolution.ranges.map(range => range.blockId))
+    for (const id of locations) {
+      if (!notesByBlock.has(id)) notesByBlock.set(id, [])
+      notesByBlock.get(id).push(annotation)
+    }
+    if (!['highlight', 'underline', 'strikethrough'].includes(annotation.kind)) continue
     if (resolution.state !== 'resolved') continue
     for (const range of resolution.ranges) {
       if (!Number.isSafeInteger(range.start)) continue
-      if (!highlights.has(range.blockId)) highlights.set(range.blockId, [])
-      highlights.get(range.blockId).push(range)
+      if (!decorations.has(range.blockId)) decorations.set(range.blockId, [])
+      decorations.get(range.blockId).push({ ...range, kind: annotation.kind })
     }
   }
   if (resolutions.size) header.append(annotationIndex(document, resolutions))
   for (const [index, block] of document.blocks.entries()) {
     if (view === 'read' && block.repeatedMargin && !document.showRepeatedMargins && block.id !== document.readingBlockId
-      && !(document.annotations ?? []).some(note => note.blockId === block.id)) continue
+      && !notesByBlock.has(block.id)) continue
     const section = element('section', undefined, 'block')
     section.id = 'block-' + block.id
     section.tabIndex = -1
@@ -818,6 +1060,9 @@ function reader() {
       up.disabled = index === 0
       down.disabled = index === document.blocks.length - 1
       order.append(up, down)
+      order.append(button('Insert writing space below', () => replaceBlocks(document, index + 1, [], [
+        { id: crypto.randomUUID(), kind: 'writing', text: '' },
+      ])))
       section.append(order)
     }
     if (block.kind === 'fallback') {
@@ -833,8 +1078,9 @@ function reader() {
         }))
       }
     } else {
-      const textNode = element(block.kind === 'heading' ? 'h2' : 'p', undefined, block.kind === 'writing' ? 'writing' : '')
-      showText(textNode, block, highlights.get(block.id) ?? [])
+      const level = Number.isSafeInteger(block.headingLevel) ? Math.max(2, Math.min(6, block.headingLevel + 1)) : 2
+      const textNode = element(block.kind === 'heading' ? 'h' + level : 'p', undefined, block.kind === 'writing' ? 'writing' : '')
+      showText(textNode, block, decorations.get(block.id) ?? [])
       if (view === 'edit') {
         const input = element('textarea')
         input.rows = block.kind === 'writing' ? 7 : Math.min(10, Math.max(2, Math.ceil(block.text.length / 75)))
@@ -853,6 +1099,7 @@ function reader() {
           const before = { ...block }
           const beforeNotes = document.annotations
           block.text = input.value
+          delete block.tableRows
           if (document.annotations?.length) {
             const transaction = { type: 'edit', before, after: block }
             if (selection) {
@@ -892,13 +1139,16 @@ function reader() {
             button('Comment', () => addNote(document, block, textNode, 'comment')),
             button('Save reading position', () => readingPosition(document, block)))
           if (reattachId) tools.append(button('Attach annotation', () => reattach(document, block, textNode)))
+          tools.append(selectionTools(document, block, textNode, index))
           section.append(tools)
         }
       }
     }
+    const table = tableCells(document, block, index)
+    if (table) section.append(table)
     if (block.kind === 'writing') section.append(drawingSurface(block, view === 'edit', async () => autosave.queue(block), report))
     const list = element('ul', undefined, 'notes')
-    notes(document, block, list)
+    notes(document, block, list, notesByBlock.get(block.id) ?? [])
     if (list.childElementCount) section.append(list)
     paper.append(section)
   }
@@ -924,6 +1174,7 @@ async function importFiles(files) {
   progress.hidden = false
   let last
   const failures = []
+  let restored = 0
   try {
     for (const file of files) {
       if (controller.signal.aborted) break
@@ -932,7 +1183,15 @@ async function importFiles(files) {
       try {
         const title = file.name.replace(/\.[^.]+$/, '')
         let entry
-        if (/\.fsway$/i.test(file.name)) {
+        if (/\.fsway-library$/i.test(file.name)) {
+          await finishEditing()
+          const result = await restoreLibraryBackup(file, {
+            signal: controller.signal,
+            onProgress(done, total) { progress.max = Math.max(total, 1); progress.value = done },
+          })
+          restored += result.count
+          continue
+        } else if (/\.fsway$/i.test(file.name)) {
           const restored = await importArchive(file)
           entry = await loadDocument(restored.id)
             ? { ...restored, id: crypto.randomUUID() }
@@ -973,7 +1232,9 @@ async function importFiles(files) {
       }
     }
     if (last) await open(last)
-    status.textContent = [...failures, ...(controller.signal.aborted ? ['Import cancelled.'] : [])].join(' ')
+    else if (restored) await library()
+    status.textContent = [...failures, ...(restored ? ['Restored ' + restored + (restored === 1 ? ' document.' : ' documents.')] : []),
+      ...(controller.signal.aborted ? ['Import cancelled.'] : [])].join(' ')
   } finally {
     activeImport = undefined
     cancel.hidden = true

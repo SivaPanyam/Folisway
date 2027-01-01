@@ -102,7 +102,39 @@ try {
     return { reordered, remaining }
   }, id)
   assert.deepEqual(structural, { reordered: ['second', 'third'], remaining: 0 })
-  console.log('Chromium verified schema migration, single-block writes, tab conflicts, source preservation, and block cleanup.')
+  const portability = await first.evaluate(async () => {
+    const lib = await import('/library.js')
+    const source = { name: 'source.txt', type: 'text/plain', blob: new Blob(['Source bytes']) }
+    await lib.saveDocument(lib.createDocument('Original', { id: 'one', source, collection: 'Research' }))
+    await lib.saveDocument(lib.createDocument('Trashed', { id: 'two', trashed: true }))
+    const backup = await lib.exportLibraryBackup()
+    const corrupt = JSON.parse(await backup.text())
+    corrupt.documents[1].title = ''
+    let rejected = false
+    try {
+      await lib.restoreLibraryBackup(new Blob([JSON.stringify(corrupt)]))
+    } catch {
+      rejected = true
+    }
+    const countAfterRejected = (await lib.listDocuments()).length
+    await lib.deleteDocument('two')
+    const result = await lib.restoreLibraryBackup(backup)
+    const summaries = await lib.listDocuments()
+    const duplicate = summaries.find(entry => entry.title === 'Original' && entry.id !== 'one')
+    const imported = await lib.loadDocument(duplicate.id)
+    return {
+      rejected, countAfterRejected, restored: result.count, size: summaries.length,
+      existingTitle: (await lib.loadDocument('one')).title,
+      restoredTrash: (await lib.loadDocument('two')).trashed,
+      collection: duplicate.collection,
+      source: await imported.source.blob.text(),
+    }
+  })
+  assert.deepEqual(portability, {
+    rejected: true, countAfterRejected: 2, restored: 2, size: 3, existingTitle: 'Original',
+    restoredTrash: true, collection: 'Research', source: 'Source bytes',
+  })
+  console.log('Chromium verified schema migration, single-block writes, tab conflicts, block cleanup, and atomic library restore.')
 } finally {
   await browser.close()
 }
