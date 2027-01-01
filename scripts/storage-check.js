@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+
+const browser = await chromium.launch({ executablePath: process.env.FOLISWAY_CHROMIUM_EXECUTABLE })
+try {
+  const context = await browser.newContext()
+  const url = 'http://localhost:3021'
+  await context.route(`${url}/**`, async route => {
+    const name = new URL(route.request().url()).pathname.slice(1)
+    return /^[a-z-]+\.js$/.test(name)
+      ? route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(`../src/${name}`, import.meta.url), 'utf8') })
+      : route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Storage verification</title>' })
+  })
+  const first = await context.newPage()
+  const second = await context.newPage()
+  await Promise.all([first.goto(url), second.goto(url)])
+  const id = await first.evaluate(async () => {
+    const id = 'legacy'
+    const source = { name: 'notes.txt', type: 'text/plain', blob: new Blob(['original bytes']) }
+    const timestamp = new Date().toISOString()
+    const document = {
+      id, title: 'Notes', createdAt: timestamp, updatedAt: timestamp,
+      blocks: [{ id: 'first', kind: 'paragraph', text: 'Before' }, { id: 'second', kind: 'paragraph', text: 'Keep' }],
+    }
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('folisway', 1)
+      request.onupgradeneeded = () => {
+        const documents = request.result.createObjectStore('documents', { keyPath: 'id' })
+        const sources = request.result.createObjectStore('sources', { keyPath: 'id' })
+        const summaries = request.result.createObjectStore('summaries', { keyPath: 'id' })
+        summaries.createIndex('fingerprint', 'source.fingerprint')
+        documents.add(document)
+        sources.add({ id, source })
+        summaries.add({ id, title: document.title, updatedAt: timestamp, source: { name: source.name, type: source.type, size: source.blob.size } })
+      }
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        request.result.close()
+        resolve()
+      }
+    })
+    await (await import('/library.js')).loadDocument(id)
+    return id
+  })
+  const revise = (page, text) => page.evaluate(async ({ id, text }) => {
+    const lib = await import('/library.js')
+    const writes = []
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, ...args) {
+      if (this.name === 'blocks') writes.push(value.id)
+      return put.call(this, value, ...args)
+    }
+    try {
+      const updated = await lib.updateDocument(id, 0, { blocks: [{ id: 'first', kind: 'paragraph', text }] })
+      return { revision: updated.revision, writes }
+    } catch (error) {
+      return { error: error.name, writes }
+    } finally {
+      IDBObjectStore.prototype.put = put
+    }
+  }, { id, text })
+  const results = await Promise.all([revise(first, 'First tab'), revise(second, 'Second tab')])
+  assert.deepEqual(results.find(result => result.revision), { revision: 1, writes: ['first'] })
+  assert.deepEqual(results.find(result => result.error), { error: 'RevisionConflictError', writes: [] })
+  const stored = await second.evaluate(async id => {
+    const lib = await import('/library.js')
+    const document = await lib.loadDocument(id)
+    const [summary] = await lib.listDocuments()
+    return {
+      blocks: document.blocks.map(block => block.text),
+      source: await document.source.blob.text(),
+      revisions: [document.revision, summary.revision],
+      size: summary.source.size,
+    }
+  }, id)
+  assert.deepEqual(stored, {
+    blocks: [results[0].revision === 1 ? 'First tab' : 'Second tab', 'Keep'],
+    source: 'original bytes',
+    revisions: [1, 1],
+    size: 14,
+  })
+  const structural = await second.evaluate(async id => {
+    const lib = await import('/library.js')
+    const document = await lib.loadDocument(id)
+    document.blocks = [document.blocks[1], { id: 'third', kind: 'paragraph', text: 'New' }]
+    await lib.saveDocument(document)
+    const reordered = (await lib.loadDocument(id)).blocks.map(block => block.id)
+    await lib.deleteDocument(id)
+    const remaining = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('folisway')
+      open.onerror = () => reject(open.error)
+      open.onsuccess = () => {
+        const request = open.result.transaction('blocks').objectStore('blocks').index('documentId').count(id)
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          open.result.close()
+          resolve(request.result)
+        }
+      }
+    })
+    return { reordered, remaining }
+  }, id)
+  assert.deepEqual(structural, { reordered: ['second', 'third'], remaining: 0 })
+  console.log('Chromium verified schema migration, single-block writes, tab conflicts, source preservation, and block cleanup.')
+} finally {
+  await browser.close()
+}

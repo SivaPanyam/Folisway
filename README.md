@@ -22,7 +22,7 @@ Use `npm.cmd` in Windows PowerShell if its execution policy blocks `npm.ps1`. Th
 
 See [the architecture](docs/architecture.md), [test strategy](docs/testing.md), and [known limitations](docs/known-limitations.md).
 
-The current web milestone supports PDF and text import, local notebooks, editing, annotations, original-file preview, and portable single-document backups. Markdown imports as literal text. PDF output uses the browser print dialog.
+The web application supports editable PDF reconstruction, structured text import from Markdown, HTML, EPUB and DOCX, local notebooks, annotation remapping, original-file comparison, and portable single-document backups. Download reconstructed or annotated PDFs directly, or use browser printing.
 
 For the Chromium workflow against the production build, run:
 
@@ -30,4 +30,8 @@ For the Chromium workflow against the production build, run:
 npx playwright install chromium
 npm run build
 npm run test:e2e
+npm run test:storage
+npm run test:formats
 ```
+
+See [desktop development](docs/desktop.md) for the Tauri prerequisites and [known limitations](docs/known-limitations.md) for current fidelity and release limits.

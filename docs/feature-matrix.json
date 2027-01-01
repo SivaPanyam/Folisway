@@ -23,8 +23,8 @@
       "name": "Text and notebook creation, editing and persistence",
       "status": "Implemented and verified",
       "evidence": [
-        "scripts/browser-check.js",
-        "test/library.test.js"
+        "scripts/storage-check.js",
+        "scripts/browser-check.js"
       ]
     },
     {
@@ -40,7 +40,8 @@
       "name": "Editable PDF reconstruction and conversion review",
       "status": "Partially implemented",
       "evidence": [
-        "test/pdf.test.js"
+        "test/pdf.test.js",
+        "docs/textbook-benchmark.md"
       ]
     },
     {
@@ -48,7 +49,8 @@
       "name": "Reader, typography, progress and pagination",
       "status": "Partially implemented",
       "evidence": [
-        "src/main.js"
+        "src/layout-reader.js",
+        "test/layout-reader.test.js"
       ]
     },
     {
@@ -64,7 +66,8 @@
       "name": "Notebook paper, writing space and pointer drawing",
       "status": "Partially implemented",
       "evidence": [
-        "src/drawing.js"
+        "src/ink-strokes.js",
+        "test/ink-strokes.test.js"
       ]
     },
     {
@@ -72,7 +75,8 @@
       "name": "Contextual selections, annotations and annotation index",
       "status": "Partially implemented",
       "evidence": [
-        "src/main.js"
+        "src/anchors.js",
+        "test/anchors.test.js"
       ]
     },
     {
@@ -80,7 +84,8 @@
       "name": "EPUB, HTML, Markdown, images and DOCX import",
       "status": "Partially implemented",
       "evidence": [
-        "src/main.js"
+        "scripts/structured-import-check.js",
+        "test/structured-import.test.js"
       ]
     },
     {
@@ -88,7 +93,8 @@
       "name": "Theme presets, editing and portability",
       "status": "Partially implemented",
       "evidence": [
-        "src/style.css"
+        "src/preferences.js",
+        "test/preferences.test.js"
       ]
     },
     {
@@ -96,7 +102,8 @@
       "name": "Native archive, backup, PDF and other standard exports",
       "status": "Partially implemented",
       "evidence": [
-        "test/library.test.js"
+        "src/pdf-export.js",
+        "scripts/browser-check.js"
       ]
     },
     {
@@ -104,21 +111,26 @@
       "name": "Offline shell, PWA installation and update handling",
       "status": "Partially implemented",
       "evidence": [
+        "vite.config.js",
         "scripts/browser-check.js"
       ]
     },
     {
       "id": "desktop",
       "name": "Tauri packaging for Windows, Linux and macOS",
-      "status": "Unsupported",
-      "evidence": []
+      "status": "Implemented but unverified",
+      "evidence": [
+        "docs/desktop.md",
+        ".github/workflows/desktop.yml"
+      ]
     },
     {
       "id": "release-verification",
       "name": "Accessibility, privacy, compatibility and performance verification",
       "status": "Partially implemented",
       "evidence": [
-        "scripts/browser-check.js"
+        "scripts/browser-check.js",
+        "docs/textbook-benchmark.md"
       ]
     },
     {

@@ -1,3 +1,6 @@
+import { validAnchorRanges } from './anchors.js'
+import { validStrokes } from './ink-strokes.js'
+
 const stores = ['documents', 'sources', 'summaries']
 const blockKinds = new Set(['heading', 'paragraph', 'fallback', 'writing'])
 const annotationKinds = new Set(['highlight', 'comment', 'bookmark'])
@@ -6,10 +9,25 @@ let databasePromise
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('folisway', 1)
-    request.onupgradeneeded = () => {
-      for (const name of stores) request.result.createObjectStore(name, { keyPath: 'id' })
-      request.transaction.objectStore('summaries').createIndex('fingerprint', 'source.fingerprint')
+    const request = indexedDB.open('folisway', 2)
+    request.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion === 0) {
+        for (const name of stores) request.result.createObjectStore(name, { keyPath: 'id' })
+        request.transaction.objectStore('summaries').createIndex('fingerprint', 'source.fingerprint')
+      }
+      const blocks = request.result.createObjectStore('blocks', { keyPath: ['documentId', 'id'] })
+      blocks.createIndex('documentId', 'documentId')
+      if (oldVersion === 1) {
+        const cursor = request.transaction.objectStore('documents').openCursor()
+        cursor.onsuccess = () => {
+          const row = cursor.result
+          if (!row) return
+          const { blocks: original, ...metadata } = row.value
+          for (const block of original) putBlock(blocks, metadata.id, block)
+          row.update({ ...metadata, blockIds: original.map(block => block.id) })
+          row.continue()
+        }
+      }
     }
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
@@ -21,6 +39,10 @@ function openDatabase() {
       resolve(database)
     }
   })
+}
+
+function putBlock(store, documentId, block) {
+  store.put({ documentId, id: block.id, block })
 }
 
 async function transaction(names, mode, run) {
@@ -56,31 +78,22 @@ function hasValidBlocks(blocks) {
   return true
 }
 
-function validStrokes(strokes) {
-  return Array.isArray(strokes) && strokes.every(stroke => Array.isArray(stroke) && stroke.length > 0
-    && stroke.every(point => Array.isArray(point) && point.length === 2
-      && point.every(Number.isFinite)))
-}
-
 function validAnnotations(annotations) {
   if (!Array.isArray(annotations)) return false
   const ids = new Set()
   for (const annotation of annotations) {
     if (!isRecord(annotation) || !isId(annotation.id) || ids.has(annotation.id)
       || !isId(annotation.blockId) || !annotationKinds.has(annotation.kind)) return false
-    const { start, end, quote, text } = annotation
-    if ((quote !== undefined && typeof quote !== 'string') || (text !== undefined && typeof text !== 'string')) return false
-    if ((start !== undefined || end !== undefined)
-      && (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start)) return false
+    if (!validAnchorRanges(annotation) || (annotation.text !== undefined && typeof annotation.text !== 'string')) return false
     ids.add(annotation.id)
   }
   return true
 }
 
-export function validateDocument(document) {
+
+function validateMetadata(document, blockIds) {
   if (!isRecord(document) || !isId(document.id) || typeof document.title !== 'string' ||
-      !document.title.trim() || !isDate(document.createdAt) || !isDate(document.updatedAt) ||
-      !hasValidBlocks(document.blocks)) {
+      !document.title.trim() || !isDate(document.createdAt) || !isDate(document.updatedAt)) {
     throw new Error('The document metadata or content blocks are invalid.')
   }
   const { source, pages, progress, annotations, readingBlockId } = document
@@ -94,13 +107,18 @@ export function validateDocument(document) {
   if (progress !== undefined && (!Number.isFinite(progress) || progress < 0 || progress > 1)) {
     throw new Error('The reading progress is invalid.')
   }
-  if (readingBlockId !== undefined && !document.blocks.some(block => block.id === readingBlockId)) {
+  if (readingBlockId !== undefined && !blockIds.includes(readingBlockId)) {
     throw new Error('The saved reading position is invalid.')
   }
   if (annotations !== undefined && !validAnnotations(annotations)) {
     throw new Error('The annotations are invalid.')
   }
   return document
+}
+
+export function validateDocument(document) {
+  if (!hasValidBlocks(document?.blocks)) throw new Error('The document metadata or content blocks are invalid.')
+  return validateMetadata(document, document.blocks.map(block => block.id))
 }
 
 export function createDocument(title, fields = {}) {
@@ -128,31 +146,115 @@ export async function findDocumentByFingerprint(fingerprint) {
 }
 
 export async function loadDocument(id) {
-  const [document, original] = await transaction(['documents', 'sources'], 'readonly', (documents, sources) => [documents.get(id), sources.get(id)])
-  if (!document) return undefined
+  const [metadata, original, rows] = await transaction(['documents', 'sources', 'blocks'], 'readonly',
+    (documents, sources, blocks) => [documents.get(id), sources.get(id), blocks.index('documentId').getAll(id)])
+  if (!metadata) return undefined
+  const { blockIds, ...document } = metadata
+  const byId = new Map(rows.map(row => [row.id, row.block]))
+  document.blocks = blockIds.map(blockId => byId.get(blockId))
+  document.revision ??= 0
   if (original) document.source = original.source
   return validateDocument(document)
 }
 
 export async function saveDocument(document) {
-  const { source, ...content } = validateDocument(structuredClone(document))
-  const { id, title, createdAt, pages, paper, favorite, archived, trashed, progress } = content
-  content.updatedAt = new Date().toISOString()
-  const summary = { id, title, createdAt, updatedAt: content.updatedAt, pages, paper, favorite, archived, trashed, progress }
+  const { source, blocks, ...content } = validateDocument(structuredClone(document))
+  return writeDocument(content.id, content.revision, false, (previous, blockStore, sources) => {
+    content.blockIds = blocks.map(block => block.id)
+    const kept = new Set(content.blockIds)
+    for (const id of previous?.blockIds ?? []) {
+      if (!kept.has(id)) blockStore.delete([content.id, id])
+    }
+    for (const block of blocks) putBlock(blockStore, content.id, block)
+    if (source) sources.put({ id: content.id, source })
+    else if (previous) sources.delete(content.id)
+    return { content, source, blocks }
+  })
+}
+
+export class RevisionConflictError extends Error {
+  constructor() {
+    super('This document changed in another tab. Reopen it to see the latest saved version.')
+    this.name = 'RevisionConflictError'
+  }
+}
+
+const editableFields = new Set(['title', 'pages', 'paper', 'favorite', 'archived', 'trashed', 'progress', 'annotations', 'readingBlockId', 'showRepeatedMargins'])
+
+export async function updateDocument(id, expectedRevision, patch) {
+  const { fields = {}, blocks = [] } = structuredClone(patch)
+  if (!isRecord(fields) || Object.keys(fields).some(key => !editableFields.has(key)) || !hasValidBlocks(blocks)) {
+    throw new Error('The document update is invalid.')
+  }
+  return writeDocument(id, expectedRevision, true, (previous, blockStore) => {
+    if (!previous) throw new RevisionConflictError()
+    if (blocks.length) {
+      const known = new Set(previous.blockIds)
+      if (blocks.some(block => !known.has(block.id))) throw new Error('The update refers to an unknown block.')
+      for (const block of blocks) putBlock(blockStore, id, block)
+    }
+    return { content: validateMetadata({ ...previous, ...fields }, previous.blockIds) }
+  })
+}
+
+async function writeDocument(id, expectedRevision, preserveSource, update) {
+  let result
+  let failure
+  try {
+    const names = ['documents', 'summaries', 'blocks']
+    if (!preserveSource) names.push('sources')
+    await transaction(names, 'readwrite', (documents, summaries, blockStore, sources) => {
+      const originalSummary = preserveSource ? summaries.get(id) : undefined
+      const previous = documents.get(id)
+      previous.onsuccess = () => {
+        try {
+          const revision = previous.result ? previous.result.revision ?? 0 : undefined
+          if (revision !== expectedRevision) throw new RevisionConflictError()
+          const { content, source, blocks } = update(previous.result, blockStore, sources)
+          content.revision = (revision ?? 0) + 1
+          content.updatedAt = new Date().toISOString()
+          documents.put(content)
+          const summary = summarize(content, source)
+          if (originalSummary?.result?.source) summary.source = originalSummary.result.source
+          summaries.put(summary)
+          const { blockIds, ...saved } = content
+          if (source) saved.source = source
+          if (blocks) saved.blocks = blocks
+          result = saved
+        } catch (error) {
+          failure = error
+          documents.transaction.abort()
+        }
+      }
+      return []
+    })
+  } catch (error) {
+    throw failure ?? error
+  }
+  return result
+}
+
+function summarize(content, source) {
+  const { id, title, createdAt, updatedAt, pages, paper, favorite, archived, trashed, progress, revision } = content
+  const summary = { id, title, createdAt, updatedAt, pages, paper, favorite, archived, trashed, progress, revision }
   if (source) {
     const { blob, ...metadata } = source
     summary.source = { ...metadata, size: blob.size }
   }
-  await transaction(stores, 'readwrite', (documents, sources, summaries) => [
-    documents.put(content),
-    source ? sources.put({ id, source }) : sources.delete(id),
-    summaries.put(summary),
-  ])
-  return source ? { ...content, source } : content
+  return summary
 }
 
 export async function deleteDocument(id) {
-  await transaction(stores, 'readwrite', (...objects) => objects.map(store => store.delete(id)))
+  await transaction([...stores, 'blocks'], 'readwrite', (documents, sources, summaries, blocks) => {
+    const cursor = blocks.index('documentId').openKeyCursor(id)
+    cursor.onsuccess = () => {
+      const row = cursor.result
+      if (!row) return
+      blocks.delete(row.primaryKey)
+      row.continue()
+    }
+    return [documents.delete(id), sources.delete(id), summaries.delete(id)]
+  })
 }
 
 function encodeBase64(bytes) {
@@ -177,7 +279,7 @@ function decodeBase64(value) {
 }
 
 export async function exportArchive(document) {
-  const { source, ...content } = validateDocument(document)
+  const { source, revision, ...content } = validateDocument(document)
   if (source) {
     const { blob, ...metadata } = source
     const bytes = new Uint8Array(await blob.arrayBuffer())
@@ -200,7 +302,7 @@ export async function importArchive(file) {
   if (archive?.format !== 'folisway' || archive.version !== 1 || !isRecord(archive.document)) {
     throw new Error('This Folisway backup format or version is unsupported.')
   }
-  const { source, ...document } = archive.document
+  const { source, revision, ...document } = archive.document
   if (source !== undefined) {
     if (!isRecord(source) || typeof source.type !== 'string') throw new Error('The original file metadata is invalid.')
     const { data, ...metadata } = source

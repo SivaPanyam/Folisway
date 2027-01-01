@@ -12,14 +12,26 @@
     "preview": "vite preview",
     "test": "node --test",
     "check": "node scripts/check.js",
-    "verify": "npm run check && npm test && npm run build",
-    "test:e2e": "node scripts/browser-check.js"
+    "verify": "npm run check && npm run typecheck && npm test && npm run build",
+    "test:e2e": "node scripts/browser-check.js",
+    "typecheck": "tsc --project tsconfig.json",
+    "test:storage": "node scripts/storage-check.js",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build",
+    "desktop:check": "tauri build --debug --no-bundle",
+    "test:formats": "node scripts/structured-import-check.js"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "fflate": "0.8.4",
+    "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "axe-core": "4.14.1",
     "playwright": "1.66.1",
+    "typescript": "7.1.2",
     "vite": "8.4.6"
   }
 }

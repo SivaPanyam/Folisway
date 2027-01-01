@@ -34,3 +34,13 @@ The initial working directory had no source files or Git metadata. Node.js 24.14
 - Added runtime guards for annotation labels, IDs, types, and ranges. A regression test verifies that an unresolved annotation survives a backup round trip and malformed labels are rejected.
 - Local verification passed with 11 unit tests, 0 failures, 0 skips, a production build and the Chromium workflow.
 - GitHub Actions passed on commit 1687abe after the browser synchronization fix. Local and remote main were verified at that commit before the backup validation update.
+
+## Milestone 2 web and desktop foundation
+
+- Continued from baseline 169978e. Replaced fixed highlight offsets with transaction mapping and contextual anchors. Added split, merge, type changes, bounded undo and redo, unresolved annotation reattachment, and side-by-side source comparison.
+- Migrated IndexedDB from embedded arrays to individually stored block rows. Debounced editor commits write changed rows and revisions atomically. Stale tabs retain edits and can save a recovered copy. Strict TypeScript now checks autosave and measured text wrapping.
+- Added measured single-page and spread reading, configurable margins, contents, focus and fullscreen. Added a library sidebar, grid/list cards, open-document tabs, portable custom reading colors, additional notebook papers, and pressure-aware pen tools.
+- Added local editable-text import for Markdown, HTML, EPUB and DOCX, native downloadable PDF and annotated PDF, and an explicit offline-app update action. Tauri source, icons and a desktop CI matrix are included. Local native compilation stopped at Cargo discovery.
+- Runtime dependency audit reported zero vulnerabilities. Exact checks for this checkpoint are recorded in the verification commands and CI. Chromium passed PDF reimport, offline reopening, archive restoration, annotation and ink operations, and zero axe violations in three audited views.
+- Dense reconstruction detected a table and diagram reading-order regression. The region segmentation fix improved exact order from 690/942 to 942/942 text pages on the 1,000-page fixture. Full reconstruction took 7.593 seconds and the first processed page was reported at 630 ms. See [the benchmark](docs/textbook-benchmark.md).
+- Pending release work includes full-fidelity structured tables and figures, richer editing and drawing, automatic crash recovery, native launch and installer verification, and broader browser, assistive technology, and end-to-end performance measurement.

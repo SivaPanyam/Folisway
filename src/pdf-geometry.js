@@ -56,6 +56,45 @@ function locateGutter(rows, width) {
   return bestCount >= Math.max(3, Math.ceil(rows.length * 0.25)) ? bestPoint : undefined;
 }
 
+function median(values) {
+  const ordered = [...values].sort((left, right) => left - right);
+  return ordered[Math.floor(ordered.length / 2)] ?? 0;
+}
+
+function readingBands(rows) {
+  if (!rows.length) return [];
+  const typicalHeight = median(rows.map((row) => row.height));
+  const baselines = rows.slice(1).map((row, index) => row.y - rows[index].y);
+  const typicalSpacing = median(baselines.filter((gap) => gap >= typicalHeight * 0.45));
+  const separation = Math.max(48, typicalHeight * 4, typicalSpacing * 3.5);
+  const bands = [[rows[0]]];
+  for (const [index, row] of rows.slice(1).entries()) {
+    if (baselines[index] >= separation) bands.push([]);
+    bands.at(-1).push(row);
+  }
+  return bands;
+}
+
+function separatedStarts(row) {
+  const starts = [];
+  let right = -Infinity;
+  for (const run of [...row.runs].sort(horizontalOrder)) {
+    if (run.x - right > Math.max(14, row.height * 1.5)) starts.push(run.x);
+    right = Math.max(right, run.x + run.width);
+  }
+  return starts;
+}
+
+function hasAlignedCellRows(rows) {
+  if (rows.length < 3 || rows.length > 12) return false;
+  const starts = rows.map(separatedStarts).filter((positions) => positions.length >= 3);
+  const required = Math.max(3, Math.ceil(rows.length * 0.6));
+  if (starts.length < required) return false;
+  const tolerance = Math.max(4, median(rows.map((row) => row.height)) * 0.6);
+  return starts.some((anchor) => starts.filter((positions) => positions.length === anchor.length
+    && positions.every((x, index) => Math.abs(x - anchor[index]) <= tolerance)).length >= required);
+}
+
 function orderRows(rows, gutter) {
   if (gutter === undefined) return rows;
   const ordered = [];
@@ -103,12 +142,12 @@ function joinLines(previous, next) {
 
 export function reconstructPage(runs, page, width) {
   const rows = groupRows(runs);
-  const lines = orderRows(rows, locateGutter(rows, width)).map(lineFromRow).filter((line) => line.text);
+  const ordered = readingBands(rows).flatMap((band) => orderRows(band, hasAlignedCellRows(band) ? undefined : locateGutter(band, width)));
+  const lines = ordered.map(lineFromRow).filter((line) => line.text);
   if (!lines.length) {
     return [{ id: `page-${page}-original`, kind: 'fallback', page, text: 'No editable text was found. Open the original page to view its contents.' }];
   }
-  const heights = lines.map((line) => line.height).sort((left, right) => left - right);
-  const bodyHeight = heights[Math.floor(heights.length / 2)];
+  const bodyHeight = median(lines.map((line) => line.height));
   const blocks = [];
   let previous;
   for (const line of lines) {

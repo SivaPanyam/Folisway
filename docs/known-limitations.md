@@ -6,5 +6,8 @@ Refer to [the feature matrix](feature-matrix.json) for implementation status.
 - Large-document performance, screen reader behavior, and browser compatibility require measurements before release.
 
 - PDF reconstruction recovers text heuristically. Tables, graphics and scanned pages rely on the original-page view, and password-protected PDFs cannot be imported.
-- Markdown is stored as plain text. PDF export uses browser printing. The native backup contains one document, and library-wide backup is unsupported.
-- Long imports and rendering still require broader performance evaluation. Reader pagination, automatic reading position, cross-tab conflict handling, and advanced stylus controls remain pending. Readers can explicitly save and resume a position by block.
+- Markdown, HTML, EPUB and DOCX recover editable text structure. Their full design, embedded media and complex semantics remain in the original file. Standalone image import remains pending.
+- Native PDF export writes reconstructed content and optionally highlights and a comment appendix. It does not preserve the original layout or provide PDF comment objects. Unsupported glyphs produce a visible error. Browser printing remains available.
+- Paginated reading fits whole blocks. Oversized blocks expand their page. Widow and orphan control, paragraph splitting across pages, touch page turns and incremental pagination are pending. Readers can explicitly save and resume a position by block.
+- Failed or stale-tab writes retain dirty edits in the open tab for retry, export or recovery as a copy. A browser-process crash before commit can lose pending edits. Native backups contain one document.
+- Desktop source and build checks are available. Native runtime and packaged installer verification, a complete screen reader audit, and broad cross-browser verification remain open.
