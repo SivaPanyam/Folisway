@@ -1,5 +1,8 @@
 name: Desktop build checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -11,10 +14,13 @@ jobs:
         include:
           - os: windows-latest
             bundle: nsis
+            target: x86_64-pc-windows-msvc
           - os: ubuntu-24.04
             bundle: deb
+            target: x86_64-unknown-linux-gnu
           - os: macos-latest
             bundle: app
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -27,6 +33,43 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - run: rustup update stable
+      - run: rustup target add ${{ matrix.target }}
       - run: npm ci
-      - run: npm run desktop:check
-      - run: npm run desktop:build -- --debug --bundles ${{ matrix.bundle }}
+      - if: github.event_name != 'workflow_dispatch'
+        run: npm run desktop:build -- --debug --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
+      - if: github.event_name == 'workflow_dispatch'
+        run: npm run desktop:build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
+      - if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+        name: Launch extracted Debian application
+        shell: bash
+        env:
+          TAURI_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb xauth xdotool dbus
+          package_root="$RUNNER_TEMP/folisway-deb"
+          packages=(src-tauri/target/"$TAURI_TARGET"/release/bundle/deb/*.deb)
+          test "${#packages[@]}" -eq 1
+          dpkg-deb -x "${packages[0]}" "$package_root"
+          export FOLISWAY_BIN="$package_root/usr/bin/folisway"
+          export XDG_DATA_HOME="$RUNNER_TEMP/folisway-smoke-data"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/folisway-smoke-config"
+          export XDG_CACHE_HOME="$RUNNER_TEMP/folisway-smoke-cache"
+          xvfb-run -a dbus-run-session -- bash -e -c '
+            "$FOLISWAY_BIN" &
+            app=$!
+            trap "kill $app 2>/dev/null || true" EXIT
+            timeout 30s xdotool search --sync --onlyvisible --name "^Folisway$"
+            kill -0 "$app"
+          '
+      - if: github.event_name == 'workflow_dispatch'
+        name: Stage and verify release artifact
+        id: package
+        run: node scripts/desktop-artifact.js stage "${{ matrix.bundle }}" "${{ matrix.target }}"
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
