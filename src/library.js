@@ -67,7 +67,7 @@ export function validateDocument(document) {
       !hasValidBlocks(document.blocks)) {
     throw new Error('The document metadata or content blocks are invalid.')
   }
-  const { source, pages, progress, annotations } = document
+  const { source, pages, progress, annotations, readingBlockId } = document
   if (source !== undefined && (!isRecord(source) || typeof source.name !== 'string' ||
       typeof source.type !== 'string' || !(source.blob instanceof Blob))) {
     throw new Error('The original file metadata is invalid.')
@@ -77,6 +77,9 @@ export function validateDocument(document) {
   }
   if (progress !== undefined && (!Number.isFinite(progress) || progress < 0 || progress > 1)) {
     throw new Error('The reading progress is invalid.')
+  }
+  if (readingBlockId !== undefined && !document.blocks.some(block => block.id === readingBlockId)) {
+    throw new Error('The saved reading position is invalid.')
   }
   if (annotations !== undefined && (!Array.isArray(annotations) || annotations.some(item => !isRecord(item) || !isId(item.id)))) {
     throw new Error('The annotations are invalid.')

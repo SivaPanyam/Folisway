@@ -21,3 +21,10 @@ The initial working directory had no source files or Git metadata. Node.js 24.14
 - Release work remains open. The next priorities are editable reading-order correction, storage conflict and recovery handling, and representative reconstruction and performance evaluation.
 - The final Chromium workflow passed against the production preview, including original PDF canvas preview, annotation navigation, offline reopening, archive restoration, and mobile pointer ink. It observed zero page errors and zero attempted external requests intercepted during that scenario. This does not cover other browsers or all formats.
 - The production build and JavaScript syntax checks passed. Unit test results were 10 passed, 0 failed, 0 skipped. Coverage and large-document benchmarks have not been measured.
+
+## Reading order, position, and baseline performance
+
+- Added keyboard-operable block reordering in edit mode. Provenance and annotations stay attached to their block IDs. Readers can save a block and resume there after reopening.
+- A clean lockfile install succeeded with `npm ci --no-audit`. The sandbox offline cache lacked the pinned Vite tarball, so the clean install used registry access.
+- The first GitHub Actions run passed installation, syntax checks, unit tests and the build. Its browser check read the library before IndexedDB finished rendering the results. The check now waits for the library heading before asserting the restored document count.
+- Added a reproducible PDF extraction benchmark. Sparse fixtures from 10 to 1,000 pages completed in 311 to 619 ms in one measured run on Windows. See [performance](docs/performance.md) for the method and limitations.

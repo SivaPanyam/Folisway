@@ -200,6 +200,25 @@ function addBlock(document, kind) {
   return persist(document).then(reader)
 }
 
+function moveBlock(record, index, direction) {
+  const destination = index + direction
+  const [block] = record.blocks.splice(index, 1)
+  record.blocks.splice(destination, 0, block)
+  return persist(record).then(() => {
+    reader()
+    window.document.getElementById('block-' + block.id)?.focus()
+  })
+}
+
+function readingPosition(record, block) {
+  record.readingBlockId = block.id
+  return persist(record).then(() => {
+    report('Reading position saved.')
+    reader()
+    window.document.getElementById('block-' + block.id)?.focus()
+  })
+}
+
 function sourceViewer(record, header) {
   const panel = element('details', undefined, 'source-panel')
   panel.append(element('summary', 'Original PDF'))
@@ -267,6 +286,11 @@ function reader() {
     button('Export .fsway', async () => download(await exportArchive(document), document.title + '.fsway')),
     button('Export text', () => download(new Blob([document.blocks.map(block => block.text).join('\n\n')], { type: 'text/plain' }), document.title + '.txt')))
   if (document.source) actions.append(button('Download original', () => download(document.source.blob, document.source.name)))
+  if (document.readingBlockId) actions.append(button('Resume reading', () => {
+    const block = window.document.getElementById('block-' + document.readingBlockId)
+    block?.focus()
+    block?.scrollIntoView({ block: 'start' })
+  }))
   const controls = element('div', undefined, 'actions controls')
   const paper = element('article', undefined, 'paper')
   const restyle = () => {
@@ -315,10 +339,20 @@ function reader() {
   }
   paper.append(element('h1', document.title))
   restyle()
-  for (const block of document.blocks) {
+  for (const [index, block] of document.blocks.entries()) {
     const section = element('section', undefined, 'block')
     section.id = 'block-' + block.id
     section.tabIndex = -1
+    if (view === 'edit') {
+      const order = element('div', undefined, 'actions block-order')
+      order.append(element('span', block.page ? 'Source page ' + block.page : 'Block ' + (index + 1)))
+      const up = button('Move up', () => moveBlock(document, index, -1))
+      const down = button('Move down', () => moveBlock(document, index, 1))
+      up.disabled = index === 0
+      down.disabled = index === document.blocks.length - 1
+      order.append(up, down)
+      section.append(order)
+    }
     if (block.kind === 'fallback') {
       section.append(element('p', block.text, 'notice'))
       if (document.source && block.page && document.source.name.toLowerCase().endsWith('.pdf')) {
@@ -353,7 +387,8 @@ function reader() {
         if (block.text.trim()) {
           const tools = element('div', undefined, 'actions annotation-tools')
           tools.append(button('Highlight selection', () => addNote(document, block, textNode, 'highlight')),
-            button('Comment', () => addNote(document, block, textNode, 'comment')))
+            button('Comment', () => addNote(document, block, textNode, 'comment')),
+            button('Save reading position', () => readingPosition(document, block)))
           section.append(tools)
         }
       }

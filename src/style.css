@@ -60,6 +60,7 @@ button, select, input, textarea {
 }
 button, select { min-height: 2.65rem; cursor: pointer; }
 button:hover { background: var(--soft); }
+button:disabled { cursor: default; opacity: .55; }
 button.primary { background: var(--accent); color: white; border-color: var(--accent); }
 button.primary:hover { background: #244635; }
 :focus-visible { outline: 3px solid #659d7f; outline-offset: 3px; }
@@ -120,6 +121,7 @@ button.primary:hover { background: #244635; }
 .source-panel summary { cursor: pointer; }
 .source-panel .actions { margin-block: .55rem; }
 .annotation-tools, .notes { font: .8rem/1.5 system-ui, sans-serif; color: var(--ink); margin-top: .35rem; }
+.block-order { font: .85rem/1.5 system-ui, sans-serif; color: var(--ink); margin-bottom: .4rem; }
 .annotation-tools button, .notes button { min-height: 2rem; margin-inline-end: .3rem; }
 .notes button { margin-inline-start: .5rem; }
 .notes { padding: .6rem .6rem .6rem 1.8rem; background: var(--surface); }
@@ -128,7 +130,7 @@ mark { color: #242723; background: #ffe79a; }
 .notifications { padding-bottom: 1rem; }
 @media print {
   :root, .paper { background: white !important; color: black !important; }
-  .masthead, .reader-heading, .notifications, .paper button, .paper textarea, .annotation-tools, .notes { display: none !important; }
+  .masthead, .reader-heading, .notifications, .paper button, .paper textarea, .annotation-tools, .block-order, .notes { display: none !important; }
   .paper, main { border: 0; padding: 0; margin: 0; width: 100%; }
   .block textarea + p, .block textarea + h2 { display: block; }
 }
