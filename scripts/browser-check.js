@@ -198,8 +198,9 @@ try {
   await page.getByRole('button', { name: 'Export library backup' }).click()
   const libraryPath = join(downloads, 'library.fsway-library')
   await (await libraryBackup).saveAs(libraryPath)
-  await page.getByRole('dialog', { name: 'Library settings' }).getByRole('button', { name: 'Close', exact: true }).click()
-  await page.locator('#import-files').setInputFiles(libraryPath)
+  const restore = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Restore library backup' }).click()
+  await (await restore).setFiles(libraryPath)
   await page.getByText('Restored 4 documents.', { exact: true }).waitFor()
   const tableArchive = {
     format: 'folisway', version: 1,

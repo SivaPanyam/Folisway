@@ -253,17 +253,33 @@ function summarize(content, source) {
   return summary
 }
 
-export async function deleteDocument(id) {
-  await transaction([...stores, 'blocks'], 'readwrite', (documents, sources, summaries, blocks) => {
-    const cursor = blocks.index('documentId').openKeyCursor(id)
-    cursor.onsuccess = () => {
-      const row = cursor.result
-      if (!row) return
-      blocks.delete(row.primaryKey)
-      row.continue()
-    }
-    return [documents.delete(id), sources.delete(id), summaries.delete(id)]
-  })
+export async function deleteDocument(id, expectedRevision) {
+  let conflict
+  try {
+    await transaction([...stores, 'blocks'], 'readwrite', (documents, sources, summaries, blocks) => {
+      const previous = documents.get(id)
+      previous.onsuccess = () => {
+        if (!previous.result || (previous.result.revision ?? 0) !== expectedRevision) {
+          conflict = new RevisionConflictError()
+          documents.transaction.abort()
+          return
+        }
+        const cursor = blocks.index('documentId').openKeyCursor(id)
+        cursor.onsuccess = () => {
+          const row = cursor.result
+          if (!row) return
+          blocks.delete(row.primaryKey)
+          row.continue()
+        }
+        documents.delete(id)
+        sources.delete(id)
+        summaries.delete(id)
+      }
+      return []
+    })
+  } catch (error) {
+    throw conflict ?? error
+  }
 }
 
 function encodeBase64(bytes) {

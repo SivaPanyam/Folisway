@@ -25,3 +25,5 @@ Word and character recall compare per-page multisets, which measure recovery ind
 - Original-page fallback was flagged for all 58 scan, 188 raster-figure, 188 vector-diagram and 189 ruled-table pages. The other 377 pages had zero fallback flags. Pixel fidelity and equation structure require separate checks.
 
 These are compact, locally generated inputs with controlled layouts, repeated vocabulary and one reused raster. The results do not establish accuracy for arbitrary textbooks, complex or merged tables, fonts, languages, or high-resolution scans. Multiset recall can miss additions and duplicates. No text is expected from the scan-only pages. Memory, reader rendering, editing, export and visible first-page latency were outside this benchmark. Single-run timings vary with host load.
+
+A repeat through the final PDF bundling configuration again matched all 942 text-page marker sequences, 945 rows and 2,835 cells. The 1,000-page run reported its first processed page at 302 ms and finished in 2,485 ms.

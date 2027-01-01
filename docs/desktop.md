@@ -13,4 +13,4 @@ npm run desktop:build
 
 Use `npm.cmd` in PowerShell if its execution policy blocks `npm.ps1`. Select the platform bundle explicitly with `npm run desktop:build -- --bundles nsis` on Windows, `--bundles deb` on Linux, or `--bundles app` on macOS.
 
-The desktop CI matrix compiles on Windows, Linux, and macOS. It also requests the corresponding unsigned debug bundle. See GitHub Actions for the packaging result on a specific commit. Signing and launch smoke tests remain separate release gates.
+The desktop CI matrix compiled and produced unsigned NSIS, Debian and macOS debug bundles in [the packaging workflow](https://github.com/SivaPanyam/Folisway/actions/runs/53129154548). Signing, installer installation, and native launch smoke tests remain separate release gates.

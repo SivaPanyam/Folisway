@@ -309,6 +309,16 @@ function librarySettings() {
   const message = element('p')
   message.setAttribute('role', 'status')
   const usage = element('p')
+  const restore = element('input')
+  restore.type = 'file'
+  restore.accept = '.fsway-library'
+  restore.hidden = true
+  restore.addEventListener('change', () => {
+    if (!restore.files.length) return
+    const files = Array.from(restore.files)
+    dialog.close()
+    importFiles(files).catch(report)
+  })
   dialog.append(element('h2', 'Library settings'),
     element('p', 'Documents and original files are stored on this device. Backups contain your original files and edits.'),
     usage, message,
@@ -321,8 +331,8 @@ function librarySettings() {
         message.textContent = error.message
       }
     }),
-    button('Restore library backup', () => { dialog.close(); picker.click() }),
-    button('Close', () => dialog.close()))
+    button('Restore library backup', () => restore.click()),
+    button('Close', () => dialog.close()), restore)
   const license = element('a', 'Liberation font license')
   license.href = './licenses/liberation.txt'
   license.download = 'liberation-license.txt'
@@ -977,7 +987,8 @@ function reader() {
   if (document.trashed) controls.append(button('Delete permanently', async () => {
     if (!window.confirm('Permanently delete “' + document.title + '” and its original file?')) return
     await finishEditing()
-    await deleteDocument(document.id)
+    await deleteDocument(document.id, document.revision)
+    tabs.delete(document.id)
     await library()
   }))
   const source = document.source && document.pages ? sourceViewer(document, header) : undefined

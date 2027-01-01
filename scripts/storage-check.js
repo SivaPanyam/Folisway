@@ -84,9 +84,16 @@ try {
     const lib = await import('/library.js')
     const document = await lib.loadDocument(id)
     document.blocks = [document.blocks[1], { id: 'third', kind: 'paragraph', text: 'New' }]
-    await lib.saveDocument(document)
+    const saved = await lib.saveDocument(document)
     const reordered = (await lib.loadDocument(id)).blocks.map(block => block.id)
-    await lib.deleteDocument(id)
+    let staleDelete
+    try {
+      await lib.deleteDocument(id, document.revision)
+    } catch (error) {
+      staleDelete = error.name
+    }
+    if (!(await lib.loadDocument(id))) throw new Error('A stale tab deleted the document.')
+    await lib.deleteDocument(id, saved.revision)
     const remaining = await new Promise((resolve, reject) => {
       const open = indexedDB.open('folisway')
       open.onerror = () => reject(open.error)
@@ -99,14 +106,14 @@ try {
         }
       }
     })
-    return { reordered, remaining }
+    return { reordered, remaining, staleDelete }
   }, id)
-  assert.deepEqual(structural, { reordered: ['second', 'third'], remaining: 0 })
+  assert.deepEqual(structural, { reordered: ['second', 'third'], remaining: 0, staleDelete: 'RevisionConflictError' })
   const portability = await first.evaluate(async () => {
     const lib = await import('/library.js')
     const source = { name: 'source.txt', type: 'text/plain', blob: new Blob(['Source bytes']) }
     await lib.saveDocument(lib.createDocument('Original', { id: 'one', source, collection: 'Research' }))
-    await lib.saveDocument(lib.createDocument('Trashed', { id: 'two', trashed: true }))
+    const trashed = await lib.saveDocument(lib.createDocument('Trashed', { id: 'two', trashed: true }))
     const backup = await lib.exportLibraryBackup()
     const corrupt = JSON.parse(await backup.text())
     corrupt.documents[1].title = ''
@@ -117,7 +124,7 @@ try {
       rejected = true
     }
     const countAfterRejected = (await lib.listDocuments()).length
-    await lib.deleteDocument('two')
+    await lib.deleteDocument('two', trashed.revision)
     const result = await lib.restoreLibraryBackup(backup)
     const summaries = await lib.listDocuments()
     const duplicate = summaries.find(entry => entry.title === 'Original' && entry.id !== 'one')

@@ -54,3 +54,10 @@ The initial working directory had no source files or Git metadata. Node.js 24.14
 - Updated dense fixture benchmark across 50, 100, 250, 500 and 1,000 pages. At 1,000 pages, extraction took 2,251 ms and reported its first processed page at 339 ms. It recovered all 488,887 expected word tokens, matched exact marker order on 942/942 text pages and identified 945/945 expected aligned rows and 2,835/2,835 cells. This is engine timing for one controlled run.
 - The initial Tauri workflow compiled on Windows, Ubuntu and macOS ([run](https://github.com/SivaPanyam/Folisway/actions/runs/53128230670)). Added platform-specific unsigned bundle steps. Local desktop launch remains blocked by missing Cargo.
 - Production release criteria remain open. Follow the release checklist for independent remaining verification and features.
+
+## Lint and packaging verification
+
+- Added ESLint checks for undefined and unused names, unreachable code, direct feature timers, and PDF and annotation domain dependencies on UI and storage modules.
+- Permanent deletion now checks the same revision as editing. Chromium verified a stale tab cannot delete a newer revision and the current revision can delete the document and all its block rows.
+- The library restore picker now accepts library backups directly. The production browser workflow exercises the picker and the offline atomic restore.
+- Windows NSIS, Ubuntu Debian and macOS app debug packages built in [desktop CI](https://github.com/SivaPanyam/Folisway/actions/runs/53129154548). Package signing and installation or launch validation are still pending.
