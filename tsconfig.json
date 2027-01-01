@@ -4,6 +4,7 @@
     "noEmit": true,
     "target": "ES2024",
     "module": "NodeNext",
+    "allowImportingTsExtensions": true,
     "types": []
   },
   "include": ["src/**/*.ts"]
