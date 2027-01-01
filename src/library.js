@@ -1,5 +1,6 @@
 const stores = ['documents', 'sources', 'summaries']
 const blockKinds = new Set(['heading', 'paragraph', 'fallback', 'writing'])
+const annotationKinds = new Set(['highlight', 'comment', 'bookmark'])
 const archiveType = 'application/vnd.folisway+json'
 let databasePromise
 
@@ -61,6 +62,21 @@ function validStrokes(strokes) {
       && point.every(Number.isFinite)))
 }
 
+function validAnnotations(annotations) {
+  if (!Array.isArray(annotations)) return false
+  const ids = new Set()
+  for (const annotation of annotations) {
+    if (!isRecord(annotation) || !isId(annotation.id) || ids.has(annotation.id)
+      || !isId(annotation.blockId) || !annotationKinds.has(annotation.kind)) return false
+    const { start, end, quote, text } = annotation
+    if ((quote !== undefined && typeof quote !== 'string') || (text !== undefined && typeof text !== 'string')) return false
+    if ((start !== undefined || end !== undefined)
+      && (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start)) return false
+    ids.add(annotation.id)
+  }
+  return true
+}
+
 export function validateDocument(document) {
   if (!isRecord(document) || !isId(document.id) || typeof document.title !== 'string' ||
       !document.title.trim() || !isDate(document.createdAt) || !isDate(document.updatedAt) ||
@@ -81,7 +97,7 @@ export function validateDocument(document) {
   if (readingBlockId !== undefined && !document.blocks.some(block => block.id === readingBlockId)) {
     throw new Error('The saved reading position is invalid.')
   }
-  if (annotations !== undefined && (!Array.isArray(annotations) || annotations.some(item => !isRecord(item) || !isId(item.id)))) {
+  if (annotations !== undefined && !validAnnotations(annotations)) {
     throw new Error('The annotations are invalid.')
   }
   return document

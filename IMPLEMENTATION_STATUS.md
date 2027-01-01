@@ -28,3 +28,9 @@ The initial working directory had no source files or Git metadata. Node.js 24.14
 - A clean lockfile install succeeded with `npm ci --no-audit`. The sandbox offline cache lacked the pinned Vite tarball, so the clean install used registry access.
 - The first GitHub Actions run passed installation, syntax checks, unit tests and the build. Its browser check read the library before IndexedDB finished rendering the results. The check now waits for the library heading before asserting the restored document count.
 - Added a reproducible PDF extraction benchmark. Sparse fixtures from 10 to 1,000 pages completed in 311 to 619 ms in one measured run on Windows. See [performance](docs/performance.md) for the method and limitations.
+
+## Backup validation
+
+- Added runtime guards for annotation labels, IDs, types, and ranges. A regression test verifies that an unresolved annotation survives a backup round trip and malformed labels are rejected.
+- Local verification passed with 11 unit tests, 0 failures, 0 skips, a production build and the Chromium workflow.
+- GitHub Actions passed on commit 1687abe after the browser synchronization fix. Local and remote main were verified at that commit before the backup validation update.

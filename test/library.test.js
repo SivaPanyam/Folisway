@@ -36,3 +36,14 @@ test('duplicate block IDs are rejected before persistence or export', () => {
   document.blocks = [{ id: 'same', kind: 'writing', text: '' }, { id: 'same', kind: 'paragraph', text: 'Text' }]
   assert.throws(() => validateDocument(document), /content blocks are invalid/)
 })
+
+test('backup restores unresolved notes and rejects non-text annotation labels', async () => {
+  const document = createDocument('Notes', {
+    annotations: [{ id: 'note', kind: 'comment', blockId: 'unavailable', text: 'Retained note' }],
+  })
+  const archive = JSON.parse(await (await exportArchive(document)).text())
+  const restored = await importArchive(new Blob([JSON.stringify(archive)]))
+  assert.deepEqual(restored.annotations, document.annotations)
+  archive.document.annotations[0].text = { value: 'Invalid note' }
+  await assert.rejects(importArchive(new Blob([JSON.stringify(archive)])), /annotations are invalid/)
+})
