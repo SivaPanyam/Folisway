@@ -41,8 +41,8 @@ The staging command prints the directory containing the release artifact. Compar
 | Verification gate | Evidence |
 | --- | --- |
 | Debug builds | Verified for the three platform bundles by the [previous desktop workflow](https://github.com/SivaPanyam/Folisway/actions/runs/53129154548). |
-| Release packages and uploads | Configured in the manual workflow. Execution is pending. |
-| Linux native launch | The manual release job extracts the Debian package and waits for a visible Folisway window under Xvfb. Execution is pending. |
+| Release packages and uploads | Unsigned Windows NSIS, Ubuntu DEB and macOS arm64 packages passed checksum staging in [the beta artifact run](https://github.com/SivaPanyam/Folisway/actions/runs/53291692858). |
+| Linux native launch | The beta artifact run extracted the Debian package and verified a visible Folisway window under Xvfb. |
 | Installer execution | Pending on Windows, Ubuntu and macOS. |
 | Native runtime workflows | Document import, storage and restart, file opening, and backup and PDF exports need native runs. |
 | Signing and notarization | Credentials remain optional. The workflow has no signing credentials configured. |

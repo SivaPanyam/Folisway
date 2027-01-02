@@ -18,7 +18,8 @@ jobs:
       - run: node scripts/large-reader-check.js
       - run: node scripts/structured-import-check.js
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +35,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Install Playwright browser and dependencies
+        timeout-minutes: 5
+        run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: always()

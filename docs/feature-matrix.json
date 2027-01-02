@@ -155,11 +155,12 @@
     {
       "id": "desktop-release-artifacts",
       "name": "Versioned unsigned desktop release archives with checksums",
-      "status": "Implemented but unverified",
+      "status": "Implemented and verified",
       "evidence": [
         ".github/workflows/desktop.yml",
         "test/desktop-artifact.test.js",
-        "docs/desktop.md"
+        "docs/desktop.md",
+        "https://github.com/SivaPanyam/Folisway/actions/runs/53291692858"
       ]
     },
     {

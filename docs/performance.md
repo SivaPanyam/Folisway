@@ -93,3 +93,5 @@ The following are individual samples in milliseconds unless labeled. See [all in
 | Archive export | 165 | 168 | 285 | 339 | 478 |
 | Library backup | 183 | 250 | 304 | 489 | 690 |
 | Reopen | 99 | 120 | 219 | 458 | 838 |
+
+A second 1,000-page campaign completed three repetitions on the same host. Median / observed maximum was 3.70 / 9.67 s to first visible content, 471 / 668 ms to editor entry, 7.57 / 9.54 s to annotate, and 32.14 / 47.71 s to export PDF. Three observations do not support a tail percentile. [Raw repeated observations](benchmark-beta-1000-repeat.jsonl)
