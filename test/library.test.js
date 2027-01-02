@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDocument, exportArchive, fingerprintSource, importArchive, validateDocument } from '../src/library.js'
+import { createDocument, exportArchive, fingerprintSource, importArchive, validateDocument } from '../src/library.ts'
+
+test('document tags round-trip and reject invalid or duplicate labels', async () => {
+  const record = createDocument('Tagged document', { tags: ['Research', 'Field notes'] })
+  assert.deepEqual((await importArchive(await exportArchive(record))).tags, record.tags)
+  assert.throws(() => validateDocument({ ...record, tags: ['Reading', 'reading'] }), /distinct tags/)
+  assert.throws(() => validateDocument({ ...record, tags: [false] }), /distinct tags/)
+})
 
 test('portable backups preserve metadata, stable blocks, annotations and original bytes', async () => {
   const bytes = Uint8Array.from({ length: 50_003 }, (_, index) => index % 256)

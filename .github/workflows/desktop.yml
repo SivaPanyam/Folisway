@@ -22,6 +22,8 @@ jobs:
             bundle: app
             target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_BUILD: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -35,11 +37,11 @@ jobs:
       - run: rustup update stable
       - run: rustup target add ${{ matrix.target }}
       - run: npm ci
-      - if: github.event_name != 'workflow_dispatch'
+      - if: env.RELEASE_BUILD != 'true'
         run: npm run desktop:build -- --debug --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
-      - if: github.event_name == 'workflow_dispatch'
+      - if: env.RELEASE_BUILD == 'true'
         run: npm run desktop:build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
-      - if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+      - if: env.RELEASE_BUILD == 'true' && runner.os == 'Linux'
         name: Launch extracted Debian application
         shell: bash
         env:
@@ -62,11 +64,11 @@ jobs:
             timeout 30s xdotool search --sync --onlyvisible --name "^Folisway$"
             kill -0 "$app"
           '
-      - if: github.event_name == 'workflow_dispatch'
+      - if: env.RELEASE_BUILD == 'true'
         name: Stage and verify release artifact
         id: package
         run: node scripts/desktop-artifact.js stage "${{ matrix.bundle }}" "${{ matrix.target }}"
-      - if: github.event_name == 'workflow_dispatch'
+      - if: env.RELEASE_BUILD == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.package.outputs.name }}

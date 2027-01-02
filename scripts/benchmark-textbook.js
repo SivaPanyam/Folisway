@@ -111,7 +111,7 @@ try {
   const runner = new URL('__textbook-benchmark', origin).href
   await page.route(runner, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Textbook benchmark</title>' }))
   await page.goto(runner)
-  const pdfModule = new URL('src/pdf.js', origin).href
+  const pdfModule = new URL('src/pdf.ts', origin).href
   for (const [run, size] of [10, ...sizes].entries()) {
     const { source, truth } = fixture(size)
     const result = await page.evaluate(async ({ pdfModule, encoded, size }) => {

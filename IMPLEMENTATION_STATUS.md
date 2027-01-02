@@ -70,3 +70,11 @@ The initial working directory had no source files or Git metadata. Node.js 24.14
 - Passed clean locked dependency installation and runtime audit with zero reported vulnerabilities. Full verification passed with 60 unit tests, zero failures or skips, and a production build. Targeted Chromium storage, import, recovery and reader workflows passed.
 - Expanded browser checks, release artifact tooling, reconstruction and export fidelity probes, and reproducible lifecycle benchmarks. Release-mode desktop artifact creation and native installation still require verification. The 1,000-page app lifecycle did not produce a complete sample.
 - See [the release assessment](docs/release-readiness.md) for platform and fidelity gaps. Production release criteria remain open.
+
+## Beta candidate engineering
+
+- Synchronized the four verified Milestone 3 commits from 2570208 through 71cd8d1 using a normal fast-forward push. Baseline desktop CI passed. Ubuntu WebKit failed the controlled update reload, prompting an explicit activation notification from the worker.
+- Migrated all 18 application modules to strict TypeScript, including browser orchestration, drawing, PDF worker integration, import/export and IndexedDB. Static verification rejects new JavaScript application modules.
+- Completed the dense 50, 100, 250, 500 and 1,000-page lifecycle. At 1,000 pages the interaction run recorded 4.984 s to first visible content, 401 ms editor entry, 1,115 editor DOM nodes, 5.175 s annotations and 31.916 s PDF export. These are single observations. PDF export and document-wide reader rendering remain the most important performance limits.
+- Added searchable document tags, numeric editor block navigation, deferred reader text controls, import interruption coverage and true atomic rollback coverage for an interrupted library restore. Added 13 synthetic visual captures and a feature-level master specification audit.
+- Main pushes now request release-mode unsigned platform packages with checksum and build-metadata artifacts. Release packaging, Linux launch, native document workflows and signing are separate verification gates.

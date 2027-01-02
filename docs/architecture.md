@@ -2,7 +2,7 @@
 
 Folisway uses native browser modules and Vite for development and builds. The web runtime owns interaction and layout. PDF.js provides PDF extraction primitives. Document processing operates on explicit inputs and returns a versioned representation suitable for IndexedDB storage. Desktop packaging can reuse the web application once browser behavior is stable.
 
-The first milestone saved a complete document after individual inputs and verified highlights by comparing fixed offsets. The current editor passes edits, splits and merges through a pure transaction mapper in `src/anchors.js`. The mapper retains quote, surrounding context and source page, leaves ambiguous passages unresolved, and can anchor one note to several blocks. The editor keeps a bounded history of affected block slices and their annotations.
+The first milestone saved a complete document after individual inputs and verified highlights by comparing fixed offsets. The current editor passes edits, splits and merges through a pure transaction mapper in `src/anchors.ts`. The mapper retains quote, surrounding context and source page, leaves ambiguous passages unresolved, and can anchor one note to several blocks. The editor keeps a bounded history of affected block slices and their annotations.
 
 The editor queues dirty block IDs in the strict TypeScript autosave module. IndexedDB schema 2 stores blocks separately from metadata and source files. A normal text edit writes only the changed block rows and the document revision in one transaction. The reader measures browser layout independently from canonical block data. The native PDF exporter uses the strict TypeScript line wrapper and a bundled font.
 

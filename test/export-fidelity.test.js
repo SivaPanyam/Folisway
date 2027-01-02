@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { getDocument, OPS, VerbosityLevel } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { attachAnnotation } from '../src/anchors.js'
-import { exportArchive, importArchive } from '../src/library.js'
-import { createPdf } from '../src/pdf-export.js'
+import { attachAnnotation } from '../src/anchors.ts'
+import { exportArchive, importArchive } from '../src/library.ts'
+import { createPdf } from '../src/pdf-export.ts'
 
 const font = await readFile(new URL('../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf', import.meta.url))
 const normalizeSpace = text => text.replace(/\s+/gu, ' ').trim()

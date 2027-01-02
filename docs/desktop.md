@@ -21,7 +21,7 @@ The [desktop Actions workflow](../.github/workflows/desktop.yml) checks debug pa
 | Ubuntu x64 | `x86_64-unknown-linux-gnu` | Debian package |
 | macOS arm64 | `aarch64-apple-darwin` | Compressed application bundle |
 
-The manual workflow uploads each package as a separate run artifact with a versioned filename. Each artifact includes the resolved `Cargo.lock`, `build.json` with the source commit, target, tool versions and lockfile hashes, and `SHA256SUMS` for those files and the package. Node.js 24 can verify a downloaded and extracted artifact.
+Main-branch pushes and manual dispatches upload each release-mode package as a separate run artifact with a versioned filename. Each artifact includes the resolved `Cargo.lock`, `build.json` with the source commit, target, tool versions and lockfile hashes, and `SHA256SUMS` for those files and the package. Node.js 24 can verify a downloaded and extracted artifact.
 
 ```sh
 node scripts/desktop-artifact.js verify <artifact-directory>

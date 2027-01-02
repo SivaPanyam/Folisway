@@ -85,7 +85,10 @@ button.primary:hover { background: #244635; }
 .card-title { padding: 0; border: 0; font: inherit; background: transparent; text-align: left; overflow-wrap: anywhere; }
 .format { font-size: .75rem; color: var(--muted); letter-spacing: .08em; }
 .reader-heading { display: grid; gap: .85rem; }
+.file-menu { max-width: 100%; }
+.file-menu > summary { display: none; }
 .reader-heading > .field input { width: min(32rem, 100%); }
+.editor-window input { width: 6rem; }
 .paper {
   --page: #fdf9ed;
   --page-ink: #2a2a22;
@@ -237,6 +240,10 @@ mark { color: #242723; background: #ffe79a; }
 #workspace.focus-mode .reader-heading, #workspace.focus-mode .document-tabs { display: none; }
 #workspace:fullscreen { background: var(--canvas); width: 100%; padding-inline: 1rem; overflow: auto; }
 @media (max-width: 700px) {
+  .reader-heading { gap: .55rem; }
+  .file-menu > summary { display: list-item; cursor: pointer; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: .4rem; }
+  .file-menu[open] { flex-basis: 100%; }
+  .file-menu[open] > .actions { margin-top: .5rem; }
   .comparison { grid-template-columns: 1fr; }
   .document-tabs { flex-wrap: nowrap; overflow-x: auto; padding: .2rem; }
   .document-tab { flex: 0 0 auto; max-width: 16rem; }

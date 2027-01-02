@@ -67,7 +67,11 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
     keys.filter(key => key.startsWith('folisway-') && key !== cacheName).slice(0, -1).map(key => caches.delete(key))
-  )).then(() => self.clients.claim()))
+  )).then(async () => {
+    await self.clients.claim()
+    const clients = await self.clients.matchAll({ type: 'window' })
+    for (const client of clients) client.postMessage('folisway-update-activated')
+  }))
 })
 self.addEventListener('message', event => {
   if (event.data === 'activate-folisway-update') event.waitUntil(self.skipWaiting())

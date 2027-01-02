@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attachAnnotation, remapAnnotations, resolveAnnotation, validAnchorRanges } from '../src/anchors.js'
-import { createDocument, exportArchive, importArchive } from '../src/library.js'
+import { attachAnnotation, remapAnnotations, resolveAnnotation, validAnchorRanges } from '../src/anchors.ts'
+import { createDocument, exportArchive, importArchive } from '../src/library.ts'
 
 const block = (text, id = 'body') => ({ id, kind: 'paragraph', page: 3, text })
 const note = { id: 'annotation', kind: 'highlight' }

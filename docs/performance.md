@@ -61,6 +61,35 @@ These are individual [large-file observations](benchmark-app-large.jsonl), in mi
 | 250 | 6,612 | 2,576 | 13,127 | 14,508 | 17,992 | 1,106 | 2,610 |
 | 500 | 3,001 | 665 | 11,713 | 52,111 | 44,600 | 1,190 | 5,880 |
 
-The 250-page result came from a run with much heavier concurrent CPU load than the 500-page result. Do not interpret the non-monotonic import numbers as a scaling result. A clean repeated large-document profile and process-level peak memory are still needed.
+The 250-page result came from a run with much heavier concurrent CPU load than the 500-page result. Do not interpret the non-monotonic import numbers as a scaling result. The 1,000-page browser lifecycle attempt ended without a completed sample. The separate reconstruction-only benchmark has 1,000-page engine measurements. A clean repeated large-document profile and process-level peak memory are still needed.
 
 The 1,000-page app-level run did not produce a complete sample. The separate [reconstruction benchmark](textbook-benchmark.md) measures engine extraction at that size and does not replace an end-to-end measurement.
+
+## Beta lifecycle results
+
+The subsequent instrumented run completed all five sizes using the same dense fixtures. Earlier attempts had no completed 1,000-page record, so their exact stopping point cannot be established. Stage checkpoints in the new harness showed native PDF export as the slowest completed operation. Bounded font-width caching and deferred reader controls preserve canonical content while reducing repeated measurement and DOM work. The 1,000-page import, export and reopening completed in both beta runs.
+
+The following are individual samples in milliseconds unless labeled. See [all interaction measurements](benchmark-beta-interactions.jsonl) and [the import/export run](benchmark-beta.jsonl). Input preparation includes PDF parsing startup and fingerprinting. The extraction measurement combines PDF page parsing and reconstruction. Heap is sampled main JavaScript heap, not a process peak.
+
+| Stage | 50 pages | 100 pages | 250 pages | 500 pages | 1,000 pages |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Input preparation | 182 | 211 | 165 | 159 | 280 |
+| First worker page | 214 | 247 | 204 | 186 | 333 |
+| Extraction and reconstruction | 231 | 386 | 689 | 1,116 | 3,361 |
+| Initial IndexedDB write | 22 | 26 | 67 | 117 | 398 |
+| Reader after persistence | 378 | 200 | 377 | 434 | 791 |
+| First visible content | 826 | 845 | 1,334 | 1,889 | 4,984 |
+| Editor initialization | 186 | 96 | 125 | 173 | 401 |
+| Reader DOM nodes | 1,643 | 3,062 | 7,430 | 14,636 | 29,059 |
+| Editor DOM nodes | 1,115 | 1,115 | 1,115 | 1,115 | 1,115 |
+| Largest sampled heap, MiB | 16.2 | 56.4 | 186.3 | 325.8 | 606.1 |
+| Pagination | 133 | 214 | 526 | 720 | 2,037 |
+| Search | 80 | 66 | 113 | 242 | 452 |
+| Annotate | 107 | 191 | 395 | 937 | 5,175 |
+| Edit to autosave commit | 376 | 374 | 374 | 375 | 380 |
+| Autosave transaction | 2 | 4 | 2 | 6 | 9 |
+| Theme | 41 | 42 | 103 | 207 | 1,303 |
+| PDF export | 1,849 | 4,056 | 8,151 | 17,351 | 31,916 |
+| Archive export | 165 | 168 | 285 | 339 | 478 |
+| Library backup | 183 | 250 | 304 | 489 | 690 |
+| Reopen | 99 | 120 | 219 | 458 | 838 |

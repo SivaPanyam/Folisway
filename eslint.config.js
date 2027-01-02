@@ -40,10 +40,10 @@ export default [
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
-    files: ['src/anchors.js', 'src/{ink-strokes,pdf-geometry,pdf-margins,pdf-semantics}.ts/*.js'],
+    files: ['src/{anchors,ink-strokes,pdf-geometry,pdf-margins,pdf-semantics}.ts/*.js'],
     rules: {
       'no-restricted-imports': ['error', {
-        paths: ['./main.js', './drawing.js', './library.js'],
+        paths: ['./main.ts', './drawing.ts', './library.ts'],
       }],
     },
   },

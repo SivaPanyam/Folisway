@@ -15,7 +15,7 @@
       "name": "Library, search, collections and trash",
       "status": "Partially implemented",
       "evidence": [
-        "src/main.js",
+        "src/main.ts",
         "scripts/storage-check.js"
       ]
     },
@@ -35,7 +35,7 @@
       "name": "Original file retention and preview",
       "status": "Partially implemented",
       "evidence": [
-        "src/pdf.js"
+        "src/pdf.ts"
       ]
     },
     {
@@ -63,7 +63,7 @@
       "name": "Rich text editing and document history",
       "status": "Partially implemented",
       "evidence": [
-        "src/main.js"
+        "src/main.ts"
       ]
     },
     {
@@ -80,7 +80,7 @@
       "name": "Contextual selections, annotations and annotation index",
       "status": "Partially implemented",
       "evidence": [
-        "src/anchors.js",
+        "src/anchors.ts",
         "test/anchors.test.js"
       ]
     },
@@ -107,7 +107,7 @@
       "name": "Native archive, backup, PDF and other standard exports",
       "status": "Partially implemented",
       "evidence": [
-        "src/pdf-export.js",
+        "src/pdf-export.ts",
         "scripts/browser-check.js",
         "docs/file-format.md",
         "docs/export-fidelity.md",
@@ -159,6 +159,56 @@
       "evidence": [
         ".github/workflows/desktop.yml",
         "test/desktop-artifact.test.js",
+        "docs/desktop.md"
+      ]
+    },
+    {
+      "id": "strict-typescript",
+      "name": "All application modules use strict TypeScript",
+      "status": "Implemented and verified",
+      "evidence": [
+        "tsconfig.json",
+        "scripts/check.js"
+      ]
+    },
+    {
+      "id": "bounded-editor",
+      "name": "Bounded editor windows, block jump and complete archive export",
+      "status": "Implemented and verified",
+      "evidence": [
+        "scripts/large-reader-check.js"
+      ]
+    },
+    {
+      "id": "beta-benchmark",
+      "name": "Dense five-size end-to-end browser benchmark",
+      "status": "Implemented and verified",
+      "evidence": [
+        "docs/benchmark-beta-interactions.jsonl",
+        "docs/performance.md"
+      ]
+    },
+    {
+      "id": "beta-audit",
+      "name": "Feature-level original scope audit",
+      "status": "Implemented and verified",
+      "evidence": [
+        "docs/beta-feature-audit.md"
+      ]
+    },
+    {
+      "id": "visual-evidence",
+      "name": "Synthetic product screenshots",
+      "status": "Implemented and verified",
+      "evidence": [
+        "docs/screenshots/README.md"
+      ]
+    },
+    {
+      "id": "desktop-runtime",
+      "name": "Cross-platform native installation, import and restart",
+      "status": "Partially implemented",
+      "evidence": [
         "docs/desktop.md"
       ]
     }

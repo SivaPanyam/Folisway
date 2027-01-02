@@ -19,4 +19,6 @@ stateDiagram-v2
   Failed --> Saved: Recovery copied to a new document
 ```
 
-The scheduler tests use simulated clocks for 60 seconds and ten minutes of input. The Chromium recovery scenario closes a page with the normal scheduler and visibility flush deliberately blocked, injects an IndexedDB transaction abort and a journal quota error, and verifies stale-tab recovery copies. These checks do not simulate an operating-system crash or physical storage failure.
+The scheduler tests use simulated clocks for 60 seconds and ten minutes of input. Run `npm run build` and `npm run test:recovery` to exercise the production browser workflow. It closes a page with the normal scheduler and visibility flush deliberately blocked, injects an IndexedDB transaction abort and a journal quota error, and verifies stale-tab recovery copies.
+
+The same workflow aborts a two-document library restore after the first block write request succeeds but before the transaction commits. It closes the restoring page without unload handlers and reopens the same browser profile. The original committed notebook remains readable, and direct IndexedDB inspection finds zero orphan rows for the backup across documents, blocks, sources and summaries. Retrying the same backup restores both documents. The interruption is an injected transaction abort followed by a page teardown. Operating-system crashes, browser-process termination and physical storage failures remain outside this test.

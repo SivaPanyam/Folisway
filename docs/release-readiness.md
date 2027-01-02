@@ -1,5 +1,11 @@
 # Milestone 3 release assessment
 
+## Beta candidate update
+
+The current tree uses strict TypeScript for all 18 application modules. The local build passes 61 unit tests. The production browser workflows, recovery scenarios, 300-block editor test, export probes and synthetic screenshots define the verified web scope. The dense 1,000-page lifecycle now completes, with PDF export at 31.916 seconds and 606.1 MiB of sampled main JavaScript heap in the full interaction run. Earlier incomplete attempts did not capture a reliable failure stage. Release readiness still depends on remote CI and platform installation checks.
+
+The web build can be evaluated with supported documents as a limited beta candidate. The master production contract remains open, particularly advanced editing and drawing, complex reconstruction, multilingual fidelity, large-document resource use, manual accessibility, and native installation and document workflows. See [the feature-level audit](beta-feature-audit.md), [benchmark](performance.md), [recovery evidence](recovery.md) and [visual captures](screenshots/README.md).
+
 Folisway remains a local-first web application. Milestone 3 adds revision-aware recovery, browser-compatible original-file storage, a bounded editing surface for large documents, reading aids, and partial stroke erasing. No framework or production runtime dependency was added.
 
 ## Engineering and verification

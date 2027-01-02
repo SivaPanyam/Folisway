@@ -43,11 +43,11 @@ try {
         resolve()
       }
     })
-    await (await import('/library.js')).loadDocument(id)
+    await (await import('/library.ts')).loadDocument(id)
     return id
   })
   const revise = (page, text) => page.evaluate(async ({ id, text }) => {
-    const lib = await import('/library.js')
+    const lib = await import('/library.ts')
     const writes = []
     const put = IDBObjectStore.prototype.put
     IDBObjectStore.prototype.put = function (value, ...args) {
@@ -67,7 +67,7 @@ try {
   assert.deepEqual(results.find(result => result.revision), { revision: 1, writes: ['first'] })
   assert.deepEqual(results.find(result => result.error), { error: 'RevisionConflictError', writes: [] })
   const stored = await second.evaluate(async id => {
-    const lib = await import('/library.js')
+    const lib = await import('/library.ts')
     const document = await lib.loadDocument(id)
     const [summary] = await lib.listDocuments()
     return {
@@ -84,7 +84,7 @@ try {
     size: 14,
   })
   const structural = await second.evaluate(async id => {
-    const lib = await import('/library.js')
+    const lib = await import('/library.ts')
     const document = await lib.loadDocument(id)
     document.blocks = [document.blocks[1], { id: 'third', kind: 'paragraph', text: 'New' }]
     const saved = await lib.saveDocument(document)
@@ -113,7 +113,7 @@ try {
   }, id)
   assert.deepEqual(structural, { reordered: ['second', 'third'], remaining: 0, staleDelete: 'RevisionConflictError' })
   const portability = await first.evaluate(async () => {
-    const lib = await import('/library.js')
+    const lib = await import('/library.ts')
     const source = { name: 'source.txt', type: 'text/plain', blob: new Blob(['Source bytes'], { type: 'text/plain' }) }
     await lib.saveDocument(lib.createDocument('Original', { id: 'one', source, collection: 'Research' }))
     const trashed = await lib.saveDocument(lib.createDocument('Trashed', { id: 'two', trashed: true }))

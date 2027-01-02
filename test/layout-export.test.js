@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { PDFDocument } from 'pdf-lib'
-import { createPdf } from '../src/pdf-export.js'
+import { createPdf } from '../src/pdf-export.ts'
 import { wrapText } from '../src/text-layout.ts'
 
 test('measured wrapping retains source offsets and does not split graphemes', () => {

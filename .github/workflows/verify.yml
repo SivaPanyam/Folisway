@@ -15,6 +15,7 @@ jobs:
       - run: npm run test:storage
       - run: npm run test:recovery
       - run: npm run test:reader
+      - run: node scripts/large-reader-check.js
       - run: node scripts/structured-import-check.js
   browser:
     runs-on: ubuntu-latest

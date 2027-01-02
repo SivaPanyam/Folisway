@@ -1,29 +1,43 @@
+import { isRecord } from './document-model.ts'
+
+type Provenance = { page: number; blockId: string }
+type Block = { id: string; text: string; page?: number }
+type Range = { blockId: string; start?: number; end?: number; quote?: string; prefix?: string; suffix?: string; source?: Provenance; unresolved?: boolean }
+type Note = Range & { ranges?: Range[] }
+type Change = { start: number; end: number; text: string }
+type Transaction = { type: 'edit'; before: Block; after: Block; change?: Change }
+  | { type: 'split'; before: Block; left: Block; right: Block; at: number }
+  | { type: 'merge'; left: Block; right: Block; after: Block; separator?: string }
+type Mapper = (range: Range) => Range[] | undefined
+
 const contextLength = 32
 
-function validRange(range) {
-  if (!range || typeof range !== 'object' || Array.isArray(range)) return false
+function validRange(range: unknown): range is Range {
+  if (!isRecord(range)) return false
   const { blockId, start, end, quote, prefix, suffix, source, unresolved } = range
   if (typeof blockId !== 'string' || !blockId) return false
   if ((start !== undefined || end !== undefined)
-    && (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start)) return false
+    && (typeof start !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start)) return false
   if ([quote, prefix, suffix].some(value => value !== undefined && typeof value !== 'string')) return false
-  if (source !== undefined && (!source || typeof source !== 'object' || Array.isArray(source)
+  if (source !== undefined && (!isRecord(source) || typeof source.page !== 'number'
     || !Number.isSafeInteger(source.page) || source.page < 1
     || typeof source.blockId !== 'string' || !source.blockId)) return false
   return unresolved === undefined || typeof unresolved === 'boolean'
 }
 
-export function validAnchorRanges(note) {
-  return validRange(note) && (note.ranges === undefined
-    || (Array.isArray(note.ranges) && note.ranges.length > 0 && note.ranges.every(validRange)))
+export function validAnchorRanges(note: unknown): note is Note {
+  if (!isRecord(note)) return false
+  const { ranges } = note
+  return validRange(note) && (ranges === undefined
+    || (Array.isArray(ranges) && ranges.length > 0 && ranges.every(validRange)))
 }
 
-function makeRange(block, start, end, source) {
-  const range = { blockId: block.id }
+function makeRange(block: Block, start?: number, end?: number, source?: Provenance): Range {
+  const range: Range = { blockId: block.id }
   const provenance = source ?? (block.page ? { page: block.page, blockId: block.id } : undefined)
   if (provenance) range.source = provenance
   if (start === undefined && end === undefined) return range
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0
+  if (start === undefined || end === undefined || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0
     || end <= start || end > block.text.length) throw new RangeError('Invalid annotation selection.')
   return {
     ...range,
@@ -35,25 +49,25 @@ function makeRange(block, start, end, source) {
   }
 }
 
-function getRanges(note) {
+function getRanges(note: Note): Range[] {
   if (note.ranges?.length) return note.ranges
   const { blockId, start, end, quote, prefix, suffix, source, unresolved } = note
   return [{ blockId, start, end, quote, prefix, suffix, source, unresolved }]
 }
 
-function setRanges(note, ranges) {
+function setRanges<T extends Note>(note: T, ranges: Range[]): T {
   const { start, end, quote, prefix, suffix, source, unresolved, ranges: oldRanges, ...metadata } = note
-  return { ...metadata, ...ranges[0], ranges }
+  return { ...metadata, ...ranges[0], ranges } as T
 }
 
-export function attachAnnotation(note, block, start, end) {
+export function attachAnnotation<T extends Note>(note: T, block: Block, start?: number, end?: number) {
   return setRanges(note, [makeRange(block, start, end)])
 }
 
-function checkedRange(range, block) {
+function checkedRange(range: Range, block: Block | undefined) {
   if (!block || range.unresolved) return undefined
   if (range.start === undefined && range.end === undefined) return range
-  if (Number.isSafeInteger(range.start) && Number.isSafeInteger(range.end)
+  if (range.start !== undefined && range.end !== undefined && Number.isSafeInteger(range.start) && Number.isSafeInteger(range.end)
     && range.start >= 0 && range.end > range.start && range.end <= block.text.length
     && (range.quote === undefined || block.text.slice(range.start, range.end) === range.quote)) {
     const current = makeRange(block, range.start, range.end, range.source)
@@ -75,7 +89,7 @@ function checkedRange(range, block) {
   return match === -1 ? undefined : makeRange(block, match, match + range.quote.length, range.source)
 }
 
-export function resolveAnnotation(note, blocks) {
+export function resolveAnnotation(note: Note, blocks: Block[] | Map<string, Block>) {
   const available = Array.isArray(blocks) ? new Map(blocks.map(block => [block.id, block])) : blocks
   const ranges = getRanges(note).map(range => checkedRange(range, available.get(range.blockId))
     ?? { ...range, unresolved: true })
@@ -83,7 +97,7 @@ export function resolveAnnotation(note, blocks) {
   return { state, ranges }
 }
 
-function checkedChange(before, after, change) {
+function checkedChange(before: string, after: string, change: Change) {
   const { start, end, text } = change
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0
     || end < start || end > before.length || typeof text !== 'string'
@@ -93,7 +107,7 @@ function checkedChange(before, after, change) {
   return change
 }
 
-function inferChanges(before, after) {
+function inferChanges(before: string, after: string) {
   let prefix = 0
   const limit = Math.min(before.length, after.length)
   while (prefix < limit && before[prefix] === after[prefix]) prefix++
@@ -111,8 +125,9 @@ function inferChanges(before, after) {
   }))
 }
 
-function mappedEdit(range, change) {
+function mappedEdit(range: Range, change: Change): [number, number] | undefined {
   const { start, end, text } = change
+  if (range.start === undefined || range.end === undefined) return
   const delta = text.length - (end - start)
   if (end <= range.start) return [range.start + delta, range.end + delta]
   if (start >= range.end) return [range.start, range.end]
@@ -122,25 +137,25 @@ function mappedEdit(range, change) {
   return [nextStart, nextEnd]
 }
 
-function mapEdit(before, after, change) {
+function mapEdit(before: Block, after: Block, change?: Change): Mapper {
   if (before.id !== after.id) throw new RangeError('An edit must keep the block ID.')
   const changes = change ? [checkedChange(before.text, after.text, change)] : inferChanges(before.text, after.text)
   return range => {
     if (range.start === undefined || before.text === after.text) return [range]
     const first = mappedEdit(range, changes[0])
-    const last = mappedEdit(range, changes.at(-1))
+    const last = mappedEdit(range, changes[changes.length - 1])
     if (!first || !last || first[0] !== last[0] || first[1] !== last[1]) return undefined
     return [makeRange(after, ...first, range.source)]
   }
 }
 
-function mapSplit(before, left, right, at) {
+function mapSplit(before: Block, left: Block, right: Block, at: number): Mapper {
   if (!Number.isSafeInteger(at) || at <= 0 || at >= before.text.length || left.id === right.id
     || left.text !== before.text.slice(0, at) || right.text !== before.text.slice(at)) {
     throw new RangeError('Annotation split does not match the document transaction.')
   }
   return range => {
-    if (range.start === undefined) return [makeRange(left, undefined, undefined, range.source)]
+    if (range.start === undefined || range.end === undefined) return [makeRange(left, undefined, undefined, range.source)]
     const ranges = []
     if (range.start < at) ranges.push(makeRange(left, range.start, Math.min(at, range.end), range.source))
     if (range.end > at) ranges.push(makeRange(right, Math.max(0, range.start - at), range.end - at, range.source))
@@ -148,21 +163,21 @@ function mapSplit(before, left, right, at) {
   }
 }
 
-function mapMerge(left, right, after, separator = '') {
+function mapMerge(left: Block, right: Block, after: Block, separator = ''): Mapper {
   if (left.id === right.id || typeof separator !== 'string' || after.text !== left.text + separator + right.text) {
     throw new RangeError('Annotation merge does not match the document transaction.')
   }
   const rightOffset = left.text.length + separator.length
   return range => {
     const offset = range.blockId === right.id ? rightOffset : 0
-    if (range.start === undefined) return [makeRange(after, undefined, undefined, range.source)]
+    if (range.start === undefined || range.end === undefined) return [makeRange(after, undefined, undefined, range.source)]
     return [makeRange(after, range.start + offset, range.end + offset, range.source)]
   }
 }
 
-export function remapAnnotations(notes, transaction) {
-  let before
-  let map
+export function remapAnnotations<T extends Note>(notes: T[], transaction: Transaction): T[] {
+  let before: Block[]
+  let map: Mapper
   switch (transaction.type) {
     case 'edit':
       before = [transaction.before]

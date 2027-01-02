@@ -1,4 +1,5 @@
 import type { DrawingStroke } from './ink-strokes.ts'
+import type { PdfPageBlock, PdfRun } from './pdf-geometry.ts'
 
 const blockKinds = ['heading', 'paragraph', 'fallback', 'writing'] as const
 const annotationKinds = ['highlight', 'comment', 'bookmark', 'underline', 'strikethrough', 'important', 'flashcard'] as const
@@ -10,6 +11,12 @@ export interface DocumentBlock {
   page?: number
   writingRows?: number
   strokes?: DrawingStroke[]
+  source?: { runs: PdfRun[] }
+  mergedSources?: { page?: number; source?: { runs: PdfRun[] } }[]
+  headingLevel?: number
+  repeatedMargin?: PdfPageBlock['repeatedMargin']
+  tableRows?: PdfPageBlock['tableRows']
+  caption?: PdfPageBlock['caption']
 }
 
 export interface Annotation {
@@ -17,6 +24,10 @@ export interface Annotation {
   blockId: string
   kind: (typeof annotationKinds)[number]
   text?: string
+  start?: number
+  end?: number
+  quote?: string
+  answer?: string
 }
 
 export interface DocumentSource {
@@ -32,6 +43,17 @@ export interface DocumentMetadata {
   createdAt: string
   updatedAt: string
   revision?: number
+  recoveryReceipt?: string
+  archived?: boolean
+  trashed?: boolean
+  favorite?: boolean
+  paper?: string
+  collection?: string
+  tags?: string[]
+  pages?: number
+  progress?: number
+  showRepeatedMargins?: boolean
+  readingBlockId?: string
 }
 
 export interface FoliswayDocument extends DocumentMetadata {

@@ -30,7 +30,7 @@ try {
     }, text)
     const pdf = await page.pdf({ format: 'A4' })
     const result = await page.evaluate(async encoded => {
-      const { readPdf } = await import('/src/pdf.js')
+      const { readPdf } = await import('/src/pdf.ts')
       const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0))
       const file = new File([bytes], 'unicode-probe.pdf', { type: 'application/pdf' })
       const { blocks } = await readPdf(file)

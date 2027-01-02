@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseMarkdown, readStructuredDocument } from '../src/structured-import.js'
+import { parseMarkdown, readStructuredDocument } from '../src/structured-import.ts'
 
 test('Markdown recognizes headings without treating fenced text as structure', () => {
   const markdown = '# À bientôt #\r\n\r\nA *visible* line.\r\n\r\nSecond heading\r\n---\r\n\r\n~~~js\r\n# source\r\n\r\n~~~\r\n\r\n## C#'

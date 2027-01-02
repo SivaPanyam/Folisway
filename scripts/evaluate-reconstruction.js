@@ -145,7 +145,7 @@ try {
     const file = new File([Uint8Array.fromBase64(encoded)], 'held-out-layouts.pdf', { type: 'application/pdf' })
     const result = await readPdf(file)
     return { ...result, sourceAfter: new Uint8Array(await file.arrayBuffer()).toBase64() }
-  }, { encoded: source.toString('base64'), moduleUrl: new URL('src/pdf.js', origin).href })
+  }, { encoded: source.toString('base64'), moduleUrl: new URL('src/pdf.ts', origin).href })
   assert.equal(output.pages, truth.length)
   assert.equal(output.pageProperties.length, truth.length)
   const sourceUnchanged = digest(Buffer.from(output.sourceAfter, 'base64')) === sourceDigest

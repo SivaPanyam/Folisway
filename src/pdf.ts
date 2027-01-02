@@ -1,3 +1,6 @@
+/// <reference types="vite/client" />
+import type { PDFDocumentProxy, TextItem } from 'pdfjs-dist/types/src/display/api.js';
+import type { PageViewport } from 'pdfjs-dist/types/src/display/page_viewport.js';
 import { AnnotationMode, getDocument, GlobalWorkerOptions, OPS, VerbosityLevel } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url&no-inline';
 import { hasUnmappedGlyphs, reconstructPage } from './pdf-geometry.ts';
@@ -19,7 +22,7 @@ const binaryDirectories = new Map([
 ]);
 
 class BundledBinaryData {
-  async fetch({ kind, filename }) {
+  async fetch({ kind, filename }: { kind: string; filename: string }) {
     const directory = binaryDirectories.get(kind);
     const url = binaryAssets[`/node_modules/pdfjs-dist/${directory}/${filename}`];
     if (typeof url !== 'string') throw new Error('PDF resource is unavailable.');
@@ -35,13 +38,13 @@ const visualOperations = new Set([
   OPS.paintImageXObjectRepeat, OPS.paintImageMaskXObjectRepeat, OPS.paintSolidColorImageMask,
 ]);
 
-async function withPdf(file, signal, run) {
+async function withPdf<Result>(file: Blob, signal: AbortSignal | undefined, run: (pdf: PDFDocumentProxy) => Promise<Result>) {
   signal?.throwIfAborted();
   const header = await file.slice(0, 1024).text();
   if (!/%PDF-\d\.\d/u.test(header)) throw new Error('This file does not have a valid PDF header.');
   const data = new Uint8Array(await file.arrayBuffer());
   signal?.throwIfAborted();
-  const memory = navigator.deviceMemory ?? 4;
+  const memory = ('deviceMemory' in navigator && typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : undefined) ?? 4;
   const task = getDocument({
     data,
     enableXfa: false,
@@ -50,7 +53,7 @@ async function withPdf(file, signal, run) {
     BinaryDataFactory: BundledBinaryData,
     maxImageSize: Math.min(memory, 8) * 8_000_000,
   });
-  let cleanup;
+  let cleanup: Promise<void> | undefined;
   const destroy = () => cleanup ??= task.destroy();
   const onAbort = () => { void destroy().catch(() => {}); };
   signal?.addEventListener('abort', onAbort, { once: true });
@@ -59,7 +62,7 @@ async function withPdf(file, signal, run) {
     return await run(pdf);
   } catch (error) {
     signal?.throwIfAborted();
-    if (error?.name === 'PasswordException') throw new Error('This PDF requires a password.');
+    if (error instanceof Error && error.name === 'PasswordException') throw new Error('This PDF requires a password.');
     throw error;
   } finally {
     signal?.removeEventListener('abort', onAbort);
@@ -67,7 +70,7 @@ async function withPdf(file, signal, run) {
   }
 }
 
-function sourceRun(item, viewport) {
+function sourceRun(item: TextItem, viewport: PageViewport) {
   const [a, b, , , originalX, originalY] = item.transform;
   const [x, y] = viewport.convertToViewportPoint(originalX, originalY);
   const angle = Math.atan2(b, a);
@@ -84,7 +87,7 @@ function sourceRun(item, viewport) {
   };
 }
 
-export async function readPdf(file, { signal, onProgress } = {}) {
+export async function readPdf(file: Blob, { signal, onProgress }: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}) {
   return withPdf(file, signal, async (pdf) => {
     const blocks = [];
     const pageProperties = [];
@@ -116,7 +119,7 @@ export async function readPdf(file, { signal, onProgress } = {}) {
   });
 }
 
-export async function renderPdfPage(file, pageNumber, canvas, { signal } = {}) {
+export async function renderPdfPage(file: Blob, pageNumber: number, canvas: HTMLCanvasElement, { signal }: { signal?: AbortSignal } = {}) {
   return withPdf(file, signal, async (pdf) => {
     const page = await pdf.getPage(pageNumber);
     const initial = page.getViewport({ scale: 1 });

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { stripTypeScriptTypes } from 'node:module'
 import { resolve } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { chromium } from 'playwright'
 
 const files = new Map([
-  ['/import.js', await readFile(resolve('src/structured-import.js'), 'utf8').then(text => text.replace("from 'fflate'", "from '/zip.js'"))],
+  ['/import.js', await readFile(resolve('src/structured-import.ts'), 'utf8').then(text => stripTypeScriptTypes(text).replace("from 'fflate'", "from '/zip.js'"))],
   ['/zip.js', await readFile(resolve('node_modules/fflate/esm/browser.js'), 'utf8')],
 ])
 const archive = entries => Array.from(zipSync(Object.fromEntries(

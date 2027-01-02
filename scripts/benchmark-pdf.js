@@ -53,7 +53,7 @@ try {
       })
     }
     return results
-  }, { pdfModule: new URL('src/pdf.js', origin).href, inputs: sizes.map(size => [size, fixture(size)]) })
+  }, { pdfModule: new URL('src/pdf.ts', origin).href, inputs: sizes.map(size => [size, fixture(size)]) })
   for (const result of results) assert.equal(result.pages, result.reconstructed)
   console.table(results.slice(1))
 } finally {
