@@ -1,3 +1,5 @@
+import type { DrawingStroke } from './ink-strokes.ts'
+
 const blockKinds = ['heading', 'paragraph', 'fallback', 'writing'] as const
 const annotationKinds = ['highlight', 'comment', 'bookmark', 'underline', 'strikethrough', 'important', 'flashcard'] as const
 
@@ -8,11 +10,6 @@ export interface DocumentBlock {
   page?: number
   writingRows?: number
   strokes?: DrawingStroke[]
-}
-
-export type DrawingStroke = readonly (readonly [number, number])[] | {
-  tool: string
-  points: readonly (readonly [number, number, number])[]
 }
 
 export interface Annotation {

@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePdfText, reconstructPage } from '../src/pdf-geometry.js';
-import { markRepeatedMargins } from '../src/pdf-margins.js';
-import { addPdfSemantics } from '../src/pdf-semantics.js';
+import { hasUnmappedGlyphs, normalizePdfText, reconstructPage } from '../src/pdf-geometry.ts';
+import { markRepeatedMargins } from '../src/pdf-margins.ts';
+import { addPdfSemantics } from '../src/pdf-semantics.ts';
 
 const run = (raw, x, y, width, height = 10, direction = 'ltr') => ({ raw, x, y, width, height, direction });
+
+test('flags explicit missing-glyph markers without classifying valid complex scripts as missing', () => {
+  assert.equal(hasUnmappedGlyphs([run('आ\u0000', 10, 10, 12)]), true);
+  assert.equal(hasUnmappedGlyphs([run('a\uFFFD', 10, 10, 12)]), true);
+  assert.equal(hasUnmappedGlyphs([run('తెలుగు ಕನ್ನಡ नमस्ते שלום', 10, 10, 80)]), false);
+});
 
 test('normalizes PDF ligatures and spacing without flattening mathematical symbols', () => {
   assert.equal(normalizePdfText('Caf\u0065\u0301\u00A0o\uFB03ce\u00ADwork x²'), 'Café officework x²');

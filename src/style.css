@@ -122,7 +122,7 @@ button.primary:hover { background: #244635; }
   background-size: .7em .7em;
 }
 .block { margin-block: 1em; }
-.paper.continuous > .block { content-visibility: auto; contain-intrinsic-size: auto 7rem; }
+.paper:is(.continuous, .editing) > .block { content-visibility: auto; contain-intrinsic-size: auto 7rem; }
 .block p, .block h2 { white-space: pre-wrap; margin: 0; }
 .block textarea { display: block; width: 100%; resize: vertical; color: var(--ink); }
 .block textarea + p, .block textarea + h2 { display: none; }
@@ -134,6 +134,10 @@ button.primary:hover { background: #244635; }
 .block canvas, .source-panel canvas { display: block; max-width: 100%; height: auto; }
 .source-panel summary { cursor: pointer; }
 .source-panel .actions { margin-block: .55rem; }
+.document-info dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem .8rem; margin-block: .65rem; }
+.document-info dd { margin: 0; overflow-wrap: anywhere; }
+.document-identity { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block: .5rem .75rem; }
+.document-identity .field { flex: 0 1 18rem; }
 .table-cells table { width: 100%; border-collapse: collapse; font-size: .88em; }
 .table-cells td { border: 1px solid var(--border); padding: .35rem; }
 .table-cells input { width: 100%; min-width: 3rem; }
@@ -153,7 +157,7 @@ button.primary:hover { background: #244635; }
 mark { color: #242723; background: #ffe79a; }
 .notifications { padding-bottom: 1rem; }
 @media print {
-  .paper.continuous > .block { content-visibility: visible; }
+  .paper:is(.continuous, .editing) > .block { content-visibility: visible; }
   :root, .paper { background: white !important; color: black !important; }
   .masthead, .reader-heading, .notifications, .paper button, .paper textarea, .annotation-tools, .block-order, .notes { display: none !important; }
   .paper, main { border: 0; padding: 0; margin: 0; width: 100%; }
@@ -201,9 +205,26 @@ mark { color: #242723; background: #ffe79a; }
 .reading-deck.spread { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
 .reading-sheet { display: flex; flex-direction: column; align-self: start; width: 100%; margin-block-start: 1rem; }
 .reading-sheet > * { flex-shrink: 0; }
+.reading-ruler { position: fixed; inset-inline: max(1rem, calc((100% - 46rem) / 2)); z-index: 2; border-bottom: 2px solid #62816e; pointer-events: none; }
+.scroll-stop { position: fixed; bottom: 1rem; inset-inline-end: 1rem; z-index: 4; }
+@media (prefers-reduced-motion: no-preference) {
+  .turn-motion > .reading-sheet:not([hidden]) { animation: reading-page-in .14s ease-out; }
+  @keyframes reading-page-in { from { opacity: .6; } to { opacity: 1; } }
+}
 .reading-deck.spread .reading-sheet { padding-inline: clamp(1rem, 3vw, 2.75rem); }
 .paper[data-margin="narrow"] { padding-inline: clamp(.85rem, 2.2vw, 2rem); }
 .paper[data-margin="wide"] { padding-inline: clamp(1.3rem, 8vw, 6rem); }
+.paper[data-profile="paperback"]:not(.reading-sheet) { max-width: 42rem; }
+.paper[data-profile="research"] { line-height: 1.55; }
+.paper[data-profile="notebook"] { line-height: 1.85; }
+.paper[data-spacing="airy"] { letter-spacing: .025em; word-spacing: .06em; }
+.paper[data-spacing="wide"] { letter-spacing: .055em; word-spacing: .14em; }
+.paper[data-indent="true"] .block > p:not(.writing) { text-indent: 1.35em; }
+.paper[data-paper="isometric"] {
+  background-image: repeating-linear-gradient(30deg, transparent 0 19px, var(--rule) 19px 20px),
+    repeating-linear-gradient(150deg, transparent 0 19px, var(--rule) 19px 20px),
+    repeating-linear-gradient(90deg, transparent 0 22px, var(--rule) 22px 23px);
+}
 .paper[data-paper="double"] { background-image: linear-gradient(transparent 66%, var(--rule) 66% calc(66% + 1px), transparent calc(66% + 1px) calc(100% - 1px), var(--rule) 0); background-size: 100% 1.7em; }
 .paper[data-paper="four"] { background-image: repeating-linear-gradient(transparent 0 calc(.34em - 1px), var(--rule) calc(.34em - 1px) .34em, transparent .34em .35em, transparent .35em calc(.68em - 1px), var(--rule) calc(.68em - 1px) .68em, transparent .68em calc(1.02em - 1px), var(--rule) calc(1.02em - 1px) 1.02em, transparent 1.02em calc(1.36em - 1px), var(--rule) calc(1.36em - 1px) 1.36em, transparent 1.36em 1.7em); }
 .paper[data-paper="cornell"] { background-image: linear-gradient(90deg, transparent calc(24% - 1px), var(--rule) 0 24%, transparent 0), linear-gradient(transparent calc(100% - 1px), var(--rule) 0); background-size: 100% 100%, 100% 1.7em; }
@@ -224,6 +245,7 @@ mark { color: #242723; background: #ffe79a; }
   .as-list p { grid-column: 2; grid-row: 3; }
 }
 @media print {
+  .reading-ruler, .scroll-stop { display: none; }
   .document-tabs, .pager, .focus-exit, .compare-source, .table-cells { display: none !important; }
   .block textarea + :is(h3,h4,h5,h6) { display: block; }
   .comparison { display: block; }

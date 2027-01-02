@@ -1,9 +1,8 @@
 import { validAnchorRanges } from './anchors.js'
-import { validStrokes } from './ink-strokes.js'
+import { validStrokes } from './ink-strokes.ts'
+import { isAnnotationKind, isBlockKind, isDocumentSource, isId, isRecord, isRevision, isWritingRows } from './document-model.ts'
 
 const stores = ['documents', 'sources', 'summaries']
-const blockKinds = new Set(['heading', 'paragraph', 'fallback', 'writing'])
-const annotationKinds = new Set(['highlight', 'comment', 'bookmark', 'underline', 'strikethrough', 'important', 'flashcard'])
 const archiveType = 'application/vnd.folisway+json'
 const libraryBackupType = 'application/vnd.folisway.library+json'
 const libraryBackupFormat = 'folisway-library'
@@ -63,8 +62,6 @@ async function transaction(names, mode, run) {
   return requests.map(request => request.result)
 }
 
-const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-const isId = value => typeof value === 'string' && value.length > 0
 const isDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value))
 
 function hasValidBlocks(blocks) {
@@ -72,8 +69,9 @@ function hasValidBlocks(blocks) {
   const ids = new Set()
   for (const block of blocks) {
     if (!isRecord(block) || !isId(block.id) || ids.has(block.id) ||
-        !blockKinds.has(block.kind) || typeof block.text !== 'string' ||
+        !isBlockKind(block.kind) || typeof block.text !== 'string' ||
         (block.page !== undefined && (!Number.isSafeInteger(block.page) || block.page < 1)) ||
+        (block.writingRows !== undefined && (block.kind !== 'writing' || !isWritingRows(block.writingRows))) ||
         (block.strokes !== undefined && (block.kind !== 'writing' || !validStrokes(block.strokes)))) return false
     ids.add(block.id)
   }
@@ -85,7 +83,7 @@ function validAnnotations(annotations) {
   const ids = new Set()
   for (const annotation of annotations) {
     if (!isRecord(annotation) || !isId(annotation.id) || ids.has(annotation.id)
-      || !isId(annotation.blockId) || !annotationKinds.has(annotation.kind)) return false
+      || !isId(annotation.blockId) || !isAnnotationKind(annotation.kind)) return false
     if (!validAnchorRanges(annotation) || (annotation.text !== undefined && typeof annotation.text !== 'string')) return false
     ids.add(annotation.id)
   }
@@ -102,8 +100,8 @@ function validateMetadata(document, blockIds) {
   if (collection !== undefined && (typeof collection !== 'string' || collection.length > 80)) {
     throw new Error('The collection name is invalid.')
   }
-  if (source !== undefined && (!isRecord(source) || typeof source.name !== 'string' ||
-      typeof source.type !== 'string' || !(source.blob instanceof Blob))) {
+  if (document.revision !== undefined && !isRevision(document.revision)) throw new Error('The document revision is invalid.')
+  if (source !== undefined && !isDocumentSource(source)) {
     throw new Error('The original file metadata is invalid.')
   }
   if (pages !== undefined && (!Number.isSafeInteger(pages) || pages < 0)) {
@@ -157,17 +155,30 @@ export async function loadDocument(id) {
   return assembleDocument(metadata, original?.source, rows)
 }
 
+async function sourceForStorage(source) {
+  const { blob, ...metadata } = source
+  return { ...metadata, blobType: blob.type, originalBytes: await blob.arrayBuffer() }
+}
+
+function sourceFromStorage(source) {
+  if (!source || source.blob instanceof Blob) return source
+  const { originalBytes, blobType, ...metadata } = source
+  if (!(originalBytes instanceof ArrayBuffer)) throw new Error('The stored original file is invalid.')
+  return { ...metadata, blob: new Blob([originalBytes], { type: blobType }) }
+}
+
 function assembleDocument(metadata, source, rows) {
   const { blockIds, ...document } = metadata
   const byId = new Map(rows.map(row => [row.id, row.block]))
   document.blocks = blockIds.map(blockId => byId.get(blockId))
   document.revision ??= 0
-  if (source) document.source = source
+  if (source) document.source = sourceFromStorage(source)
   return validateDocument(document)
 }
 
 export async function saveDocument(document) {
   const { source, blocks, ...content } = validateDocument(structuredClone(document))
+  const storedSource = source && await sourceForStorage(source)
   return writeDocument(content.id, content.revision, false, (previous, blockStore, sources) => {
     content.blockIds = blocks.map(block => block.id)
     const kept = new Set(content.blockIds)
@@ -175,7 +186,7 @@ export async function saveDocument(document) {
       if (!kept.has(id)) blockStore.delete([content.id, id])
     }
     for (const block of blocks) putBlock(blockStore, content.id, block)
-    if (source) sources.put({ id: content.id, source })
+    if (storedSource) sources.put({ id: content.id, source: storedSource })
     else if (previous) sources.delete(content.id)
     return { content, source, blocks }
   })
@@ -190,7 +201,7 @@ export class RevisionConflictError extends Error {
 
 const editableFields = new Set(['title', 'pages', 'paper', 'favorite', 'archived', 'trashed', 'progress', 'annotations', 'readingBlockId', 'showRepeatedMargins', 'collection'])
 
-export async function updateDocument(id, expectedRevision, patch) {
+export async function updateDocument(id, expectedRevision, patch, recoveryReceipt) {
   const { fields = {}, blocks = [] } = structuredClone(patch)
   if (!isRecord(fields) || Object.keys(fields).some(key => !editableFields.has(key)) || !hasValidBlocks(blocks)) {
     throw new Error('The document update is invalid.')
@@ -202,7 +213,7 @@ export async function updateDocument(id, expectedRevision, patch) {
       if (blocks.some(block => !known.has(block.id))) throw new Error('The update refers to an unknown block.')
       for (const block of blocks) putBlock(blockStore, id, block)
     }
-    return { content: validateMetadata({ ...previous, ...fields }, previous.blockIds) }
+    return { content: validateMetadata({ ...previous, ...fields, recoveryReceipt }, previous.blockIds) }
   })
 }
 
@@ -309,7 +320,7 @@ export async function exportArchive(document) {
 }
 
 async function encodeDocument(document) {
-  const { source, revision, ...content } = validateDocument(document)
+  const { source, revision, recoveryReceipt, ...content } = validateDocument(document)
   if (source) {
     const { blob, ...metadata } = source
     const bytes = new Uint8Array(await blob.arrayBuffer())
@@ -340,7 +351,7 @@ async function parseBackup(file) {
 
 async function decodeDocument(archiveDocument) {
   if (!isRecord(archiveDocument)) throw new Error('The backup contains an invalid document.')
-  const { source, revision, ...document } = archiveDocument
+  const { source, revision, recoveryReceipt, ...document } = archiveDocument
   if (source !== undefined) {
     if (!isRecord(source) || typeof source.type !== 'string') throw new Error('The original file metadata is invalid.')
     const { data, ...metadata } = source
@@ -382,7 +393,7 @@ export async function restoreLibraryBackup(file, { signal, onProgress } = {}) {
     const document = await decodeDocument(entry)
     if (backupIds.has(document.id)) throw new Error('The library backup contains duplicate document IDs.')
     backupIds.add(document.id)
-    documents.push(document)
+    documents.push({ document, storedSource: document.source && await sourceForStorage(document.source) })
     onProgress?.(documents.length, archive.documents.length)
   }
   signal?.throwIfAborted()
@@ -391,7 +402,8 @@ export async function restoreLibraryBackup(file, { signal, onProgress } = {}) {
     existing.onsuccess = () => {
       const occupied = new Set(existing.result)
       const reserved = new Set([...occupied, ...backupIds])
-      for (const { id, source, blocks: contents, ...metadata } of documents) {
+      for (const { document, storedSource } of documents) {
+        const { id, source, blocks: contents, ...metadata } = document
         let restoredId = id
         if (occupied.has(id)) {
           do restoredId = crypto.randomUUID()
@@ -400,7 +412,7 @@ export async function restoreLibraryBackup(file, { signal, onProgress } = {}) {
         }
         const record = { ...metadata, id: restoredId, revision: 1, blockIds: contents.map(block => block.id) }
         records.add(record)
-        if (source) sources.add({ id: restoredId, source })
+        if (storedSource) sources.add({ id: restoredId, source: storedSource })
         summaries.add(summarize(record, source))
         for (const block of contents) putBlock(blocks, restoredId, block)
       }

@@ -1,7 +1,12 @@
+import type { PdfCaption, PdfPageBlock } from './pdf-geometry.ts'
+
 const captionPrefix = /^(Figure|Fig\.|Table|Diagram|Plate)\s+/iu;
 const captionIdentifier = /^(?:\d+(?:[.-](?:\d+|[A-Z]))*[a-zA-Z]?|[A-Z](?:\.\d+)+|[IVXLCDM]+|[A-Z])(?=\s|[.:)–—-]|$)/u;
 
-function sourceBounds(block) {
+interface Region { left: number; top: number; right: number; bottom: number }
+interface Bounds extends Region { height: number }
+
+function sourceBounds(block: PdfPageBlock): Bounds | undefined {
   const runs = block.source?.runs;
   if (!runs?.length) return undefined;
   const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity, height: 0 };
@@ -16,10 +21,10 @@ function sourceBounds(block) {
   return bounds.height > 0 ? bounds : undefined;
 }
 
-function headingLevels(blocks, boundsByBlock) {
+function headingLevels(blocks: PdfPageBlock[], boundsByBlock: ReadonlyMap<PdfPageBlock, Bounds | undefined>) {
   const heights = [...new Set(blocks.filter((block) => block.kind === 'heading' && !block.repeatedMargin)
-    .map((block) => boundsByBlock.get(block)?.height).filter(Boolean))].sort((left, right) => right - left);
-  const levels = new Map();
+    .map((block) => boundsByBlock.get(block)?.height).filter(height => height !== undefined))].sort((left, right) => right - left);
+  const levels = new Map<number, number>();
   let rank = 1;
   let topOfTier = heights[0];
   for (const height of heights) {
@@ -32,12 +37,12 @@ function headingLevels(blocks, boundsByBlock) {
   return levels;
 }
 
-function tableRegions(blocks, boundsByBlock) {
-  const pages = new Map();
+function tableRegions(blocks: PdfPageBlock[], boundsByBlock: ReadonlyMap<PdfPageBlock, Bounds | undefined>) {
+  const pages = new Map<number, Map<string, Region>>();
   for (const block of blocks) {
     const bounds = boundsByBlock.get(block);
     if (!block.tableRows?.length || !bounds) continue;
-    const tables = pages.get(block.page) ?? new Map();
+    const tables = pages.get(block.page) ?? new Map<string, Region>();
     pages.set(block.page, tables);
     for (const { tableId } of block.tableRows) {
       const region = tables.get(tableId);
@@ -52,7 +57,7 @@ function tableRegions(blocks, boundsByBlock) {
   return pages;
 }
 
-function nearbyTable(bounds, regions) {
+function nearbyTable(bounds?: Bounds, regions?: Map<string, Region>) {
   if (!bounds || !regions) return undefined;
   let best;
   let closest = Math.max(24, bounds.height * 3);
@@ -67,9 +72,9 @@ function nearbyTable(bounds, regions) {
   return best;
 }
 
-export function addPdfSemantics(blocks) {
-  const boundsByBlock = new Map();
-  const fallbacks = new Map();
+export function addPdfSemantics(blocks: PdfPageBlock[]) {
+  const boundsByBlock = new Map<PdfPageBlock, Bounds | undefined>();
+  const fallbacks = new Map<number, string>();
   for (const block of blocks) {
     if (block.kind === 'fallback') fallbacks.set(block.page, block.id);
     if (block.kind === 'heading' || block.tableRows?.length || captionPrefix.test(block.text)) {
@@ -80,14 +85,14 @@ export function addPdfSemantics(blocks) {
   const tables = tableRegions(blocks, boundsByBlock);
   return blocks.map((block) => {
     const bounds = boundsByBlock.get(block);
-    const headingLevel = block.kind === 'heading' && !block.repeatedMargin ? levels.get(bounds?.height) : undefined;
+    const headingLevel = block.kind === 'heading' && !block.repeatedMargin && bounds ? levels.get(bounds.height) : undefined;
     const prefixMatch = block.kind === 'paragraph' && !block.tableRows?.length && !block.repeatedMargin && block.text.match(captionPrefix);
     const identifier = prefixMatch && block.text.slice(prefixMatch[0].length).match(captionIdentifier);
-    if (!identifier) return headingLevel ? { ...block, headingLevel } : block;
+    if (!prefixMatch || !identifier) return headingLevel ? { ...block, headingLevel } : block;
     const label = prefixMatch[0] + identifier[0];
     const prefix = prefixMatch[1].toLowerCase();
     const kind = prefix === 'table' || prefix === 'diagram' ? prefix : 'figure';
-    const caption = { kind, label };
+    const caption: PdfCaption = { kind, label };
     const tableId = kind === 'table' ? nearbyTable(bounds, tables.get(block.page)) : undefined;
     const fallbackId = fallbacks.get(block.page);
     if (tableId) caption.target = { kind: 'table', id: tableId };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { eraseStrokes, inkOutline, inkRadius, inkSegment, inkTools, validStrokes } from '../src/ink-strokes.js'
+import { erasePartialStrokes, eraseStrokes, inkOutline, inkRadius, inkSegment, inkTools, validStrokes } from '../src/ink-strokes.ts'
 
 const stroke = (tool, ...points) => ({ tool, points })
 
@@ -43,4 +43,49 @@ test('distance is translation invariant for generated eraser paths and drawing s
       assert.deepEqual(eraseStrokes([nearby], [offset + 500, offset], [offset + 520, offset], 0), [nearby])
     }
   }
+})
+
+test('a swept partial eraser splits a legacy stroke between sampled points', () => {
+  const original = [[0, 50], [100, 50]]
+  const retained = erasePartialStrokes([original], [50, 20], [50, 80])
+  assert.deepEqual(retained.map(fragment => fragment.map(([x, y]) => [Math.round(x * 100) / 100, y])),
+    [[[0, 50], [38.75, 50]], [[61.25, 50], [100, 50]]])
+  assert.equal(validStrokes(retained), true)
+  assert.deepEqual(original, [[0, 50], [100, 50]])
+  assert.equal(erasePartialStrokes(retained, [50, 20], [50, 80]), retained)
+})
+
+test('partial erasing clips caps and endpoints, and keeps the style and interpolated pressure', () => {
+  const original = stroke('marker', [0, 50, 0.1], [100, 50, 0.9])
+  const [left, right] = erasePartialStrokes([original], [50, 40], [50, 45])
+  assert.equal(left.tool, 'marker')
+  assert.equal(right.tool, 'marker')
+  assert.deepEqual(left.points[0], original.points[0])
+  assert.deepEqual(right.points.at(-1), original.points.at(-1))
+  const [leftX, leftY, leftPressure] = left.points.at(-1)
+  const [rightX, rightY, rightPressure] = right.points[0]
+  const distance = Math.sqrt((10 + inkRadius(inkTools.marker, 0.9)) ** 2 - 5 ** 2)
+  assert.ok(Math.abs(leftX - (50 - distance)) < 1e-10)
+  assert.ok(Math.abs(rightX - (50 + distance)) < 1e-10)
+  assert.equal(leftY, 50)
+  assert.equal(rightY, 50)
+  assert.ok(Math.abs(leftPressure - (0.1 + 0.8 * leftX / 100)) < 1e-10)
+  assert.ok(Math.abs(rightPressure - (0.1 + 0.8 * rightX / 100)) < 1e-10)
+  const remaining = erasePartialStrokes([original], [0, 50], [0, 50])
+  assert.equal(remaining.length, 1)
+  assert.ok(remaining[0].points[0][0] > 10)
+  assert.equal(validStrokes([left, right, ...remaining]), true)
+})
+
+test('partial erasing preserves identity for a miss, removes taps and covered runs, and joins kept runs', () => {
+  const original = [[0, 50], [20, 50], [45, 50], [50, 50], [55, 50], [80, 50], [100, 50]]
+  const tap = stroke('pencil', [50, 50, 0.5])
+  const distant = [[110, 90]]
+  const strokes = [original, tap, distant]
+  assert.equal(erasePartialStrokes(strokes, [50, 110], [50, 120]), strokes)
+  const [left, right, untouched] = erasePartialStrokes(strokes, [50, 50], [50, 50])
+  assert.deepEqual(left, [[0, 50], [20, 50], [38.75, 50]])
+  assert.deepEqual(right, [[61.25, 50], [80, 50], [100, 50]])
+  assert.equal(untouched, distant)
+  assert.deepEqual(erasePartialStrokes([original, tap], [-20, 50], [120, 50]), [])
 })

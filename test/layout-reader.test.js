@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { paginateBlockHeights } from '../src/layout-reader.js'
+import { editorWindow, paginateBlockHeights } from '../src/layout-reader.ts'
+
+test('editor windows expose every block in order and clamp after edits', () => {
+  const visited = []
+  for (const position of [0, 64, 128]) {
+    const range = editorWindow(135, position)
+    for (let index = range.start; index < range.end; index++) visited.push(index)
+  }
+  assert.deepEqual(visited, Array.from({ length: 135 }, (_, index) => index))
+  assert.deepEqual(editorWindow(65, 200), { start: 64, end: 65, page: 1, pageCount: 2 })
+  assert.deepEqual(editorWindow(0, -1), { start: 0, end: 0, page: 0, pageCount: 1 })
+})
 
 test('packs measured blocks in order with a smaller first page and inter-block gaps', () => {
   assert.deepEqual(paginateBlockHeights([31, 40, 35, 65, 15], 100, 75, 5), [

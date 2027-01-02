@@ -1,9 +1,11 @@
 import './style.css'
 import { drawingSurface } from './drawing.js'
 import { createAutosave } from './autosave.ts'
+import { clearRecovery, readRecovery, recoveryDisposition, writeRecovery } from './recovery-journal.ts'
+import { startReadingScroll } from './reader-motion.ts'
 import { attachAnnotation, remapAnnotations, resolveAnnotation } from './anchors.js'
-import { measureReadingPages } from './layout-reader.js'
-import { readPreferences, savePreferences, validateTheme } from './preferences.js'
+import { editorWindow, measureReadingPages } from './layout-reader.ts'
+import { readPreferences, savePreferences, validateTheme } from './preferences.ts'
 import {
   createDocument, deleteDocument, exportArchive, exportLibraryBackup, findDocumentByFingerprint, fingerprintSource,
   importArchive, listDocuments, loadDocument, restoreLibraryBackup, saveDocument, updateDocument,
@@ -26,15 +28,23 @@ let filter = 'library'
 let query = ''
 let writeQueue = Promise.resolve()
 let autosave
+let recoverySlot
+let recoveryWarning
+let stopReadingScroll
+let readingLifecycle
+let scrollSpeed = 45
+let rulerPosition = 48
+let rulerVisible = false
 let saveStatus
 let reattachId
 let undoHistory = []
 let redoHistory = []
 let readingMode = preferences.layout
+const typography = preferences.typography
 let marginSize = preferences.margin
 let currentPage = 0
+let editorPosition = 0
 let revealBlock = () => {}
-let readerResize
 let compareOriginal = false
 let comparePage = 1
 let readerSettingsOpen
@@ -55,7 +65,7 @@ function report(error) {
 
 function rememberPreferences() {
   try {
-    savePreferences({ theme, size, margin: marginSize, layout: readingMode, custom: customTheme,
+    savePreferences({ theme, size, margin: marginSize, layout: readingMode, custom: customTheme, typography,
       appearance: document.documentElement.classList.contains('dark') ? 'dark' : 'light' })
   } catch {
     report('Reading preferences could not be saved on this device.')
@@ -169,6 +179,7 @@ function enqueueWrite(action) {
 function applyRevision(record, saved) {
   record.revision = saved.revision
   record.updatedAt = saved.updatedAt
+  record.recoveryReceipt = saved.recoveryReceipt
 }
 
 async function persist(record) {
@@ -177,20 +188,45 @@ async function persist(record) {
 }
 
 function createEditorAutosave(record) {
-  return createAutosave({
-    commit: blocks => enqueueWrite(async () => {
-      const updated = await updateDocument(record.id, record.revision, {
-        fields: record.annotations ? { annotations: record.annotations } : {},
-        blocks: structuredClone(blocks),
+  const slot = crypto.randomUUID()
+  recoverySlot = slot
+  recoveryWarning = undefined
+  let token
+  function checkpoint() {
+    try {
+      const blocks = engine.dirtyBlocks()
+      if (blocks.length) writeRecovery(localStorage, slot, {
+        documentId: record.id, revision: record.revision, token, blocks, annotations: record.annotations ?? [],
       })
-      applyRevision(record, updated)
-    }),
+      else clearRecovery(localStorage, slot)
+      recoveryWarning = undefined
+    } catch {
+      recoveryWarning = 'Recovery storage is unavailable. Unsaved edits may be lost if this window closes.'
+    }
+  }
+  const engine = createAutosave({
+    commit: blocks => {
+      token = crypto.randomUUID()
+      const receipt = token
+      const annotations = record.annotations ?? []
+      checkpoint()
+      return enqueueWrite(async () => {
+        const updated = await updateDocument(record.id, record.revision, {
+          fields: { annotations },
+          blocks,
+        }, receipt)
+        applyRevision(record, updated)
+        token = undefined
+      })
+    },
     onState(state, error) {
       if (record !== current) return
+      checkpoint()
       saveStatus = { state, error }
       renderSaveState()
     },
   })
+  return engine
 }
 
 function renderSaveState() {
@@ -200,10 +236,10 @@ function renderSaveState() {
   const labels = { pending: 'Unsaved changes', saving: 'Saving…', saved: 'Saved locally' }
   node.replaceChildren()
   if (state !== 'failed') {
-    node.textContent = labels[state]
+    node.textContent = state !== 'saved' && recoveryWarning ? labels[state] + '. ' + recoveryWarning : labels[state]
     return
   }
-  node.append(element('span', 'Save failed. ' + error.message),
+  node.append(element('span', 'Save failed. ' + error.message + (recoveryWarning ? ' ' + recoveryWarning : '')),
     button('Retry save', () => autosave.flush()),
     button('Download recovery copy', async () => download(await exportArchive(current), current.title + '-recovery.fsway')))
   if (error.name === 'RevisionConflictError') node.append(button('Save as recovered copy', async () => {
@@ -211,9 +247,56 @@ function renderSaveState() {
     const copy = { ...record, id: crypto.randomUUID(), title: record.title + ' (recovered)', revision: undefined }
     await persist(copy)
     if (current !== record) return
+    clearRecovery(localStorage, recoverySlot)
     autosave = undefined
     await open(copy.id, 'edit')
   }))
+}
+
+function recoveryControls(record) {
+  let drafts
+  try {
+    drafts = readRecovery(localStorage, record.id).filter(({ slot }) => slot !== recoverySlot)
+  } catch {
+    return
+  }
+  if (!drafts.length) return
+  const panel = element('section', undefined, 'actions')
+  panel.setAttribute('aria-label', 'Recover unsaved edits')
+  for (const { slot, entry } of drafts) {
+    const compatible = recoveryDisposition(entry, record.revision, record.recoveryReceipt) === 'apply'
+    const recovered = new Map(entry.blocks.map(block => [block.id, block]))
+    const textMatches = entry.blocks.every(block => JSON.stringify(record.blocks.find(current => current.id === block.id)) === JSON.stringify(block))
+    if (compatible && textMatches && JSON.stringify(record.annotations ?? []) === JSON.stringify(entry.annotations)) {
+      clearRecovery(localStorage, slot)
+      continue
+    }
+    panel.append(button(compatible ? 'Recover unsaved edits' : 'Save conflicted recovery copy', async () => {
+      await finishEditing()
+      if (compatible && recoveryDisposition(entry, record.revision, record.recoveryReceipt) !== 'apply') {
+        reader()
+        throw new Error('The document changed. Save the recovery draft as a separate copy.')
+      }
+      if (compatible) {
+        const saved = await updateDocument(record.id, record.revision, { blocks: entry.blocks, fields: { annotations: entry.annotations } })
+        applyRevision(record, saved)
+      } else {
+        const existing = new Set(record.blocks.map(block => block.id))
+        const copy = {
+          ...record, id: crypto.randomUUID(), revision: undefined, title: record.title + ' (recovered)',
+          annotations: entry.annotations,
+          blocks: [...record.blocks.map(block => recovered.get(block.id) ?? block), ...entry.blocks.filter(block => !existing.has(block.id))],
+        }
+        await persist(copy)
+        clearRecovery(localStorage, slot)
+        await open(copy.id, 'edit')
+        return
+      }
+      clearRecovery(localStorage, slot)
+      await open(record.id, 'edit')
+    }))
+  }
+  if (panel.childElementCount) return panel
 }
 
 async function finishEditing() {
@@ -223,7 +306,9 @@ async function finishEditing() {
 
 async function library() {
   await finishEditing()
-  readerResize?.disconnect()
+  stopReadingScroll?.()
+  stopReadingScroll = undefined
+  readingLifecycle?.abort()
   current = undefined
   autosave = undefined
   const toolbar = element('section', undefined, 'library-heading')
@@ -240,6 +325,7 @@ async function library() {
   const collection = element('section', undefined, 'collection')
   collection.setAttribute('aria-label', 'Documents')
   const entries = await listDocuments()
+  const recovery = orphanedRecovery(entries)
   const libraryLayout = element('div', undefined, 'library-layout')
   const navigation = element('nav', undefined, 'collections-nav')
   navigation.setAttribute('aria-label', 'Library views')
@@ -291,16 +377,46 @@ async function library() {
     listLayout = value === 'list'
     updateCollection()
   }))
-  const recent = entries.find(entry => !entry.trashed && !entry.archived)
+  const recent = entries.find(entry => !entry.trashed && !entry.archived && entry.progress > 0)
   if (recent && filter === 'library') {
     const resume = element('section', undefined, 'continue-reading')
-    resume.append(element('h2', 'Recently updated'), button(recent.title, async () => open(recent.id), 'recent-title'))
+    const progress = Math.round(recent.progress * 100)
+    resume.append(element('h2', 'Continue reading'), button(recent.title + ' · ' + progress + '%', async () => {
+      await open(recent.id)
+      const id = current.readingBlockId
+      if (id) {
+        revealBlock(id)
+        window.document.getElementById('block-' + id)?.scrollIntoView({ block: 'start' })
+      }
+    }, 'recent-title'))
     shelf.append(resume)
   }
   shelf.append(filters, collection)
   libraryLayout.append(navigation, shelf)
-  workspace.replaceChildren(tabBar(), toolbar, libraryLayout)
+  workspace.replaceChildren(tabBar(), toolbar, ...(recovery ? [recovery] : []), libraryLayout)
   updateCollection()
+}
+
+function orphanedRecovery(entries) {
+  let drafts
+  try {
+    const ids = new Set(entries.map(entry => entry.id))
+    drafts = readRecovery(localStorage).filter(({ entry }) => !ids.has(entry.documentId))
+  } catch {
+    return
+  }
+  if (!drafts.length) return
+  const section = element('section', undefined, 'actions')
+  section.setAttribute('aria-label', 'Drafts from deleted documents')
+  for (const { slot, entry } of drafts) {
+    section.append(button('Save draft from deleted document', async () => {
+      const copy = createDocument('Recovered draft', { blocks: entry.blocks, annotations: entry.annotations })
+      await persist(copy)
+      clearRecovery(localStorage, slot)
+      await open(copy.id, 'edit')
+    }))
+  }
+  return section
 }
 
 function librarySettings() {
@@ -346,6 +462,43 @@ function librarySettings() {
   dialog.showModal()
 }
 
+function keyboardHelp() {
+  const dialog = element('dialog', undefined, 'theme-studio')
+  dialog.setAttribute('aria-label', 'Keyboard shortcuts')
+  const items = element('dl')
+  for (const [keys, action] of [
+    ['Tab / Shift+Tab', 'Move between controls'],
+    ['Enter / Space', 'Activate a focused button'],
+    ['Left / Right', 'Turn pages when the reading surface has focus'],
+    ['Ctrl+Z / Command+Z', 'Undo within Document Studio'],
+    ['Ctrl+Y / Shift+Command+Z', 'Redo within Document Studio'],
+    ['Escape', 'Close a dialog'],
+  ]) items.append(element('dt', keys), element('dd', action))
+  dialog.append(element('h2', 'Keyboard shortcuts'), items, button('Close', () => dialog.close()))
+  dialog.addEventListener('close', () => dialog.remove(), { once: true })
+  window.document.body.append(dialog)
+  dialog.showModal()
+}
+
+function documentInformation(record) {
+  const panel = element('details', undefined, 'source-panel document-info')
+  const pairs = [
+    ['Added', new Date(record.createdAt).toLocaleDateString()],
+    ['Last saved', new Date(record.updatedAt).toLocaleString()],
+    ['Editable blocks', String(record.blocks.length)],
+    ['Annotations', String(record.annotations?.length ?? 0)],
+  ]
+  if (record.pages) pairs.push(['Original pages', String(record.pages)])
+  if (record.source) {
+    const formatSize = new Intl.NumberFormat(undefined, { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 })
+    pairs.push(['Original file', record.source.name], ['Original size', formatSize.format(record.source.blob.size / 1000)])
+  }
+  const list = element('dl')
+  for (const [label, value] of pairs) list.append(element('dt', label), element('dd', value))
+  panel.append(element('summary', 'Document information'), list)
+  return panel
+}
+
 async function createNotebook() {
   const document = createDocument('Untitled notebook', {
     paper: 'ruled',
@@ -365,6 +518,7 @@ async function open(id, mode = 'read') {
   readerSettingsOpen = undefined
   tabs.set(id, document.title)
   currentPage = 0
+  editorPosition = 0
   reattachId = undefined
   undoHistory = []
   redoHistory = []
@@ -579,6 +733,7 @@ async function replaceBlocks(record, index, before, after, notes, position) {
     throw error
   }
   remember(entry)
+  if (view === 'edit') editorPosition = index
   reader()
 }
 
@@ -597,6 +752,7 @@ async function restoreHistory(record, undo) {
   }
   from.pop()
   to.push(entry)
+  if (view === 'edit') editorPosition = entry.index
   reader()
 }
 
@@ -767,6 +923,7 @@ function mountPagedReader(paper) {
   const spread = readingMode === 'spread' && window.innerWidth >= 860
   const stride = spread ? 2 : 1
   const deck = element('div', undefined, spread ? 'reading-deck spread' : 'reading-deck')
+  deck.classList.toggle('turn-motion', typography.pageMotion)
   const pager = element('nav', undefined, 'pager actions')
   pager.setAttribute('aria-label', 'Reading pages')
   const indicator = element('span')
@@ -833,10 +990,12 @@ function mountPagedReader(paper) {
   })
   show(currentPage)
   const width = workspace.clientWidth
-  readerResize = new ResizeObserver(() => {
-    if (workspace.clientWidth !== width) reader()
-  })
-  readerResize.observe(workspace)
+  const viewportHeight = window.innerHeight
+  const resize = () => {
+    if (workspace.clientWidth !== width || window.innerHeight !== viewportHeight) reader()
+  }
+  window.addEventListener('resize', resize, { signal: readingLifecycle.signal })
+  window.document.addEventListener('fullscreenchange', resize, { signal: readingLifecycle.signal })
 }
 
 function documentSearch(record) {
@@ -874,10 +1033,25 @@ function documentSearch(record) {
   return panel
 }
 
+function readingAnchor(record) {
+  if (workspace.dataset.readerId !== record.id) return
+  const paged = workspace.querySelector('.reading-sheet:not([hidden]) .block')
+  if (paged) return { id: paged.id }
+  const paper = workspace.querySelector('.paper.continuous')
+  if (!paper || paper.getBoundingClientRect().top >= 0) return
+  const block = [...paper.querySelectorAll('.block')].find(node => node.getBoundingClientRect().bottom >= 0)
+  if (block) return { id: block.id, top: block.getBoundingClientRect().top }
+}
+
 function reader() {
-  readerResize?.disconnect()
+  stopReadingScroll?.()
+  stopReadingScroll = undefined
+  readingLifecycle?.abort()
+  readingLifecycle = new AbortController()
   revealBlock = () => {}
   const document = current
+  const anchor = readingAnchor(document)
+  const editorRange = editorWindow(document.blocks.length, editorPosition)
   const header = element('section', undefined, 'reader-heading')
   const title = element('input')
   title.value = document.title
@@ -905,9 +1079,18 @@ function reader() {
   })
   const actions = element('div', undefined, 'actions')
   actions.append(button('Library', library),
-    button(view === 'read' ? 'Edit' : 'Read', async () => { await finishEditing(); view = view === 'read' ? 'edit' : 'read'; reader() }, 'primary'),
+    button(view === 'read' ? 'Edit' : 'Read', async () => {
+      await finishEditing()
+      if (view === 'read' && anchor) editorPosition = Math.max(0, document.blocks.findIndex(block => 'block-' + block.id === anchor.id))
+      view = view === 'read' ? 'edit' : 'read'
+      reader()
+    }, 'primary'),
     button('Download PDF', () => downloadPdf(document, false)),
-    button('Print', () => window.print()),
+    button('Print', async () => {
+      await finishEditing()
+      if (view === 'edit' && editorRange.pageCount > 1) { view = 'read'; reader() }
+      window.print()
+    }),
     button('Export .fsway', async () => download(await exportArchive(document), document.title + '.fsway')),
     button('Export text', () => download(new Blob([document.blocks.map(block => block.text).join('\n\n')], { type: 'text/plain' }), document.title + '.txt')))
   if (document.source) actions.append(button('Download original', () => download(document.source.blob, document.source.name)))
@@ -926,20 +1109,50 @@ function reader() {
   }))
   const controls = element('div', undefined, 'actions controls')
   const paper = element('article', undefined, 'paper')
+  if (view === 'edit') paper.classList.add('editing')
   if (view === 'read' && readingMode === 'continuous' && !compareOriginal) paper.classList.add('continuous')
   const restyle = () => {
     paper.dataset.theme = theme
     paper.dataset.paper = document.paper ?? 'plain'
     paper.style.setProperty('--reading-size', size + 'px')
     paper.dataset.margin = marginSize
+    paper.dataset.profile = typography.profile
+    paper.dataset.spacing = typography.spacing
+    paper.dataset.indent = String(typography.indent)
     if (theme === 'custom') applyCustomTheme(paper, customTheme)
   }
   controls.append(
-    choices('Theme', { ivory: 'Ivory', white: 'White', dark: 'Dark', custom: 'Custom' }, theme, value => { theme = value; rememberPreferences(); reader() }),
+    choices('Theme', { ivory: 'Ivory', white: 'White', dark: 'Dark', custom: 'Custom' }, theme, value => {
+      const changesFont = customTheme.font !== 'serif' && (theme === 'custom' || value === 'custom')
+      theme = value
+      rememberPreferences()
+      if (changesFont) {
+        reader()
+        return
+      }
+      for (const sheet of workspace.querySelectorAll('.paper')) {
+        sheet.dataset.theme = value
+        if (value === 'custom') applyCustomTheme(sheet, customTheme)
+        else {
+          delete sheet.dataset.font
+          sheet.style.removeProperty('--page')
+          sheet.style.removeProperty('--page-ink')
+        }
+      }
+    }),
     button('Theme Studio', themeStudio),
     choices('Text size', { 16: 'Small', 19: 'Medium', 23: 'Large', 28: 'Extra large' }, String(size), value => { size = Number(value); rememberPreferences(); reader() }),
     choices('Margins', { narrow: 'Narrow', comfortable: 'Comfortable', wide: 'Wide' }, marginSize, value => { marginSize = value; rememberPreferences(); reader() }),
-    choices('Paper', { plain: 'Blank', ruled: 'Single ruled', double: 'Double ruled', four: 'Four-line ruled', grid: 'Graph', dotted: 'Dotted', cornell: 'Cornell', engineering: 'Engineering', vintage: 'Vintage', dark: 'Dark paper' }, document.paper ?? 'plain', value => {
+    choices('Reading profile', { standard: 'Standard', paperback: 'Paperback', research: 'Research', notebook: 'Notebook' }, typography.profile, value => {
+      typography.profile = value; rememberPreferences(); reader()
+    }),
+    choices('Text spacing', { normal: 'Normal', airy: 'Airy', wide: 'Wide' }, typography.spacing, value => {
+      typography.spacing = value; rememberPreferences(); reader()
+    }),
+    button(typography.indent ? 'Remove paragraph indentation' : 'Indent paragraphs', () => {
+      typography.indent = !typography.indent; rememberPreferences(); reader()
+    }),
+    choices('Paper', { plain: 'Blank', ruled: 'Single ruled', double: 'Double ruled', four: 'Four-line ruled', grid: 'Graph', dotted: 'Dotted', cornell: 'Cornell', engineering: 'Engineering', isometric: 'Isometric', vintage: 'Vintage', dark: 'Dark paper' }, document.paper ?? 'plain', value => {
       document.paper = value
       restyle()
       persist(document).then(reader).catch(report)
@@ -964,8 +1177,18 @@ function reader() {
   const settings = element('details', undefined, 'reader-settings')
   settings.open = workspace.querySelector('.reader-settings')?.open ?? readerSettingsOpen ?? window.innerWidth >= 700
   settings.addEventListener('toggle', () => { if (settings.isConnected) readerSettingsOpen = settings.open })
-  settings.append(element('summary', 'Document settings'), field('Title', title), field('Collection', collection), controls)
-  header.append(actions, settings, saveIndicator)
+  const identity = element('div', undefined, 'document-identity')
+  identity.append(field('Title', title), field('Collection', collection))
+  settings.append(element('summary', 'Document settings'), identity, controls)
+  controls.append(button('Keyboard shortcuts', keyboardHelp))
+  header.append(actions, settings, documentInformation(document), saveIndicator)
+  const recovery = recoveryControls(document)
+  if (recovery) header.append(recovery)
+  const ruler = element('div', undefined, 'reading-ruler')
+  let scrollStop
+  ruler.style.top = rulerPosition + 'vh'
+  ruler.hidden = !rulerVisible || view !== 'read'
+  ruler.setAttribute('aria-hidden', 'true')
   if (view === 'read') {
     header.append(documentSearch(document))
     controls.append(
@@ -983,6 +1206,65 @@ function reader() {
         const focused = workspace.classList.toggle('focus-mode')
         workspace.querySelector('.focus-exit').hidden = !focused
       }))
+    const rulerHeight = element('input')
+    rulerHeight.type = 'range'
+    rulerHeight.min = '15'
+    rulerHeight.max = '85'
+    rulerHeight.value = String(rulerPosition)
+    rulerHeight.addEventListener('input', () => {
+      rulerPosition = rulerHeight.valueAsNumber
+      ruler.style.top = rulerPosition + 'vh'
+    })
+    const rulerField = field('Ruler position', rulerHeight)
+    rulerField.hidden = !rulerVisible
+    const toggleRuler = button(rulerVisible ? 'Hide reading ruler' : 'Show reading ruler', () => {
+      rulerVisible = !rulerVisible
+      ruler.hidden = !rulerVisible
+      rulerField.hidden = !rulerVisible
+      toggleRuler.textContent = rulerVisible ? 'Hide reading ruler' : 'Show reading ruler'
+    })
+    controls.append(toggleRuler, rulerField,
+      button(typography.pageMotion ? 'Disable page transitions' : 'Enable page transitions', () => {
+        typography.pageMotion = !typography.pageMotion
+        rememberPreferences()
+        reader()
+      }))
+    if (readingMode === 'continuous' && !compareOriginal) {
+      const stop = () => {
+        stopReadingScroll?.()
+        stopReadingScroll = undefined
+        scroll.disabled = false
+        scrollStop.hidden = true
+      }
+      const startScroll = () => startReadingScroll(window.document.fullscreenElement ?? window, scrollSpeed, stop)
+      const scroll = button('Start auto-scroll', () => {
+        stopReadingScroll = startScroll()
+        scroll.disabled = true
+        scrollStop.hidden = false
+        scrollStop.focus({ preventScroll: true })
+      })
+      scrollStop = button('Stop auto-scroll', stop, 'scroll-stop')
+      scrollStop.hidden = true
+      controls.append(choices('Auto-scroll speed', { 25: 'Slow', 45: 'Medium', 80: 'Fast' }, String(scrollSpeed), value => {
+        scrollSpeed = Number(value)
+        if (stopReadingScroll) {
+          stopReadingScroll()
+          stopReadingScroll = startScroll()
+        }
+      }), scroll)
+      paper.addEventListener('pointerdown', () => {
+        if (stopReadingScroll) stop()
+      })
+      window.addEventListener('wheel', () => {
+        if (stopReadingScroll) stop()
+      }, { passive: true, signal: readingLifecycle.signal })
+      window.document.addEventListener('visibilitychange', () => {
+        if (window.document.hidden && scroll.isConnected && stopReadingScroll) stop()
+      }, { signal: readingLifecycle.signal })
+      window.document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && stopReadingScroll) stop()
+      }, { signal: readingLifecycle.signal })
+    }
   }
   if (document.trashed) controls.append(button('Delete permanently', async () => {
     if (!window.confirm('Permanently delete “' + document.title + '” and its original file?')) return
@@ -1033,6 +1315,24 @@ function reader() {
       button('Add writing space', () => addBlock(document, 'writing')), undo, redo)
     additions.addEventListener('editor-history-change', updateHistoryControls)
     header.append(additions)
+    if (editorRange.pageCount > 1) {
+      const navigation = element('nav', undefined, 'actions editor-window')
+      navigation.setAttribute('aria-label', 'Editing blocks')
+      const goto = position => {
+        editorPosition = position
+        reader()
+      }
+      const previous = button('Previous blocks', () => goto(editorRange.start - 1))
+      previous.disabled = editorRange.page === 0
+      const next = button('Next blocks', () => goto(editorRange.end))
+      next.disabled = editorRange.page + 1 === editorRange.pageCount
+      navigation.append(previous, element('span', (editorRange.start + 1) + '–' + editorRange.end + ' of ' + document.blocks.length), next)
+      header.append(navigation)
+      revealBlock = id => {
+        const position = document.blocks.findIndex(block => block.id === id)
+        if (position >= 0 && (position < editorRange.start || position >= editorRange.end)) goto(position)
+      }
+    }
   }
   paper.append(element('h1', document.title))
   restyle()
@@ -1057,7 +1357,9 @@ function reader() {
     }
   }
   if (resolutions.size) header.append(annotationIndex(document, resolutions))
-  for (const [index, block] of document.blocks.entries()) {
+  const displayed = view === 'edit' ? document.blocks.slice(editorRange.start, editorRange.end) : document.blocks
+  for (const [displayIndex, block] of displayed.entries()) {
+    const index = view === 'edit' ? editorRange.start + displayIndex : displayIndex
     if (view === 'read' && block.repeatedMargin && !document.showRepeatedMargins && block.id !== document.readingBlockId
       && !notesByBlock.has(block.id)) continue
     const section = element('section', undefined, 'block')
@@ -1091,10 +1393,11 @@ function reader() {
     } else {
       const level = Number.isSafeInteger(block.headingLevel) ? Math.max(2, Math.min(6, block.headingLevel + 1)) : 2
       const textNode = element(block.kind === 'heading' ? 'h' + level : 'p', undefined, block.kind === 'writing' ? 'writing' : '')
+      if (block.kind === 'writing') textNode.style.minHeight = (block.writingRows ?? 7) + 'em'
       showText(textNode, block, decorations.get(block.id) ?? [])
       if (view === 'edit') {
         const input = element('textarea')
-        input.rows = block.kind === 'writing' ? 7 : Math.min(10, Math.max(2, Math.ceil(block.text.length / 75)))
+        input.rows = block.kind === 'writing' ? block.writingRows ?? 7 : Math.min(10, Math.max(2, Math.ceil(block.text.length / 75)))
         input.setAttribute('aria-label', block.kind === 'writing' ? 'Writing space' : 'Edit ' + block.kind)
         input.value = block.text
         input.addEventListener('keydown', event => {
@@ -1133,6 +1436,15 @@ function reader() {
           textNode.textContent = block.text
         }
         section.append(input, textNode)
+        if (block.kind === 'writing') {
+          section.append(choices('Writing space height', { 4: 'Compact', 7: 'Regular', 14: 'Expanded', 24: 'Full page' },
+            String(block.writingRows ?? 7), value => {
+              block.writingRows = Number(value)
+              input.rows = block.writingRows
+              textNode.style.minHeight = block.writingRows + 'em'
+              autosave.queue(block)
+            }))
+        }
         if (editableText(block)) {
           const editActions = element('div', undefined, 'actions block-order')
           editActions.append(button('Split at cursor', () => splitBlock(document, index, input.selectionStart)),
@@ -1168,12 +1480,18 @@ function reader() {
     exitFocus.hidden = true
   }, 'focus-exit')
   exitFocus.hidden = !workspace.classList.contains('focus-mode')
-  workspace.replaceChildren(tabBar(), header, exitFocus, paper)
+  workspace.replaceChildren(tabBar(), header, exitFocus, paper, ruler, ...(scrollStop ? [scrollStop] : []))
+  workspace.dataset.readerId = document.id
   if (source && compareOriginal) {
     const comparison = element('div', undefined, 'comparison')
     paper.replaceWith(comparison)
     comparison.append(source, paper)
   } else if (view === 'read' && readingMode !== 'continuous') mountPagedReader(paper)
+  if (anchor && view === 'read') {
+    revealBlock(anchor.id.slice('block-'.length))
+    const block = window.document.getElementById(anchor.id)
+    if (block && anchor.top !== undefined) window.scrollBy(0, block.getBoundingClientRect().top - anchor.top)
+  }
   renderSaveState()
 }
 

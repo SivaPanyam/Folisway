@@ -1,8 +1,8 @@
 import { AnnotationMode, getDocument, GlobalWorkerOptions, OPS, VerbosityLevel } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url&no-inline';
-import { reconstructPage } from './pdf-geometry.js';
-import { markRepeatedMargins } from './pdf-margins.js';
-import { addPdfSemantics } from './pdf-semantics.js';
+import { hasUnmappedGlyphs, reconstructPage } from './pdf-geometry.ts';
+import { markRepeatedMargins } from './pdf-margins.ts';
+import { addPdfSemantics } from './pdf-semantics.ts';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -97,11 +97,13 @@ export async function readPdf(file, { signal, onProgress } = {}) {
       const runs = items.filter((item) => 'str' in item).map((item) => sourceRun(item, viewport));
       const pageBlocks = reconstructPage(runs, pageNumber, viewport.width);
       if (pageBlocks[0].kind !== 'fallback') {
-        const operators = await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
-        if (operators.fnArray.some((operator) => visualOperations.has(operator))) {
+        const unmapped = hasUnmappedGlyphs(runs);
+        const operators = unmapped ? undefined : await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
+        if (unmapped || operators?.fnArray.some((operator) => visualOperations.has(operator))) {
           pageBlocks.push({
             id: `page-${pageNumber}-original`, kind: 'fallback', page: pageNumber,
-            text: 'This page also contains graphics. Open the original page to view them.',
+            text: unmapped ? 'Some characters could not be mapped to editable text. Open the original page to check the wording.'
+              : 'This page also contains graphics. Open the original page to view them.',
           });
         }
       }

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawn } from 'node:child_process'
-import { chromium } from 'playwright'
+import { chromium, firefox, webkit } from 'playwright'
+import { preview } from 'vite'
 import axe from 'axe-core'
 
 function fixturePdf() {
@@ -28,19 +27,38 @@ function fixturePdf() {
   return Buffer.from(pdf + 'trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n' + xref + '\n%%EOF')
 }
 
-const origin = 'http://127.0.0.1:4381'
+const engines = { chromium, firefox, webkit }
+const engineName = process.env.FOLISWAY_BROWSER ?? 'chromium'
+if (!Object.hasOwn(engines, engineName)) throw new Error('FOLISWAY_BROWSER must be chromium, firefox, or webkit.')
+const port = Number(process.env.FOLISWAY_PREVIEW_PORT ?? 4381)
+if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error('FOLISWAY_PREVIEW_PORT must be a valid TCP port.')
+const origin = 'http://127.0.0.1:' + port
 const output = process.env.FOLISWAY_SCREENSHOT_DIR
+if (output) await mkdir(output, { recursive: true })
+const workerSource = await readFile(new URL('../dist/offline.js', import.meta.url), 'utf8')
+const cachePrefix = "'folisway-'"
+assert.ok(workerSource.includes('const cacheName = ' + cachePrefix), 'The worker must declare the versioned application cache.')
+let workerVersion = 0
+const updateFixture = {
+  name: 'browser-check-worker-update',
+  configurePreviewServer({ middlewares }) {
+    middlewares.use('/offline.js', (_request, response) => {
+      response.setHeader('Content-Type', 'text/javascript; charset=utf-8')
+      response.setHeader('Cache-Control', 'no-store')
+      response.end(workerSource.replace(cachePrefix, "'folisway-matrix-" + workerVersion + "-'"))
+    })
+  },
+}
 const downloads = await mkdtemp(join(tmpdir(), 'folisway-e2e-'))
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4381', '--strictPort'], {
-  stdio: ['ignore', 'pipe', 'pipe'],
-})
 let browser
+let page
+let server
 try {
-  await Promise.race([
-    once(server.stdout, 'data'),
-    once(server, 'exit').then(() => { throw new Error('Preview server exited') }),
-  ])
-  browser = await chromium.launch({ executablePath: process.env.FOLISWAY_CHROMIUM || undefined })
+  const previewApp = await preview({ plugins: [updateFixture], preview: { host: '127.0.0.1', port, strictPort: true } })
+  server = previewApp.httpServer
+  const executablePath = process.env.FOLISWAY_BROWSER_EXECUTABLE ?? (engineName === 'chromium' ? process.env.FOLISWAY_CHROMIUM : undefined)
+  browser = await engines[engineName].launch({ executablePath })
+  console.log(engineName + ' ' + browser.version())
   const context = await browser.newContext()
   const unexpected = []
   await context.route('**/*', route => {
@@ -48,7 +66,8 @@ try {
     unexpected.push(route.request().url())
     return route.abort()
   })
-  const page = await context.newPage()
+  page = await context.newPage()
+  page.on('crash', () => console.error(engineName + ' browser page crashed'))
   page.setDefaultTimeout(10000)
   const errors = []
   const consoleErrors = []
@@ -60,27 +79,62 @@ try {
       id: result.id, nodes: result.nodes.map(node => node.target),
     })))
     assert.deepEqual(violations, [], label + ' accessibility')
+    console.log(engineName + ' accessibility • ' + label + ' • zero axe violations')
+  }
+  async function screenshot(name, fullPage = false) {
+    if (output) await page.screenshot({ path: join(output, name + '.png'), fullPage })
   }
   await page.goto(origin)
-  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 30000 })
   await page.getByRole('heading', { name: 'Your library' }).waitFor()
   await audit('Library')
-  if (output) await page.screenshot({ path: join(output, 'library.png') })
+  await screenshot('library')
+  const settingsTrigger = page.getByRole('button', { name: 'Library settings' })
+  await settingsTrigger.focus()
+  await page.keyboard.press('Enter')
+  const settingsDialog = page.getByRole('dialog', { name: 'Library settings' })
+  await settingsDialog.waitFor()
+  await audit('Library settings')
+  await screenshot('library-settings')
+  const closeSettings = settingsDialog.getByRole('button', { name: 'Close', exact: true })
+  await closeSettings.focus()
+  await page.evaluate(() => {
+    document.addEventListener('focusin', event => {
+      if (document.querySelector('dialog:modal') && !event.target.closest('dialog:modal')) {
+        document.querySelector('dialog:modal').dataset.focusEscaped = 'true'
+      }
+    }, { once: true })
+  })
+  await page.keyboard.press('Tab')
+  assert.equal(await settingsDialog.getAttribute('data-focus-escaped'), null)
+  await page.keyboard.press('Escape')
+  await settingsDialog.waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Library settings')
   await page.locator('#import-files').setInputFiles({ name: 'fixture.pdf', mimeType: 'application/pdf', buffer: fixturePdf() })
-  await page.getByText('Folisway fixture paragraph', { exact: true }).waitFor()
+  await page.getByText('Folisway fixture paragraph', { exact: true }).waitFor().catch(async error => {
+    throw new Error('PDF import did not open. Activity: ' + await page.locator('#status').textContent() +
+      '. Console errors: ' + consoleErrors.join(' | ') + '. Page errors: ' + errors.join(' | '), { cause: error })
+  })
   await page.getByText('Original PDF', { exact: true }).click()
   await page.getByRole('button', { name: 'Show page', exact: true }).click()
   await page.locator('canvas[aria-label="Original PDF page 1"]').waitFor()
   await page.getByRole('button', { name: 'Compare original' }).click()
   await page.getByRole('button', { name: 'Show page', exact: true }).click()
   await page.locator('.comparison canvas').waitFor()
+  await audit('Conversion review')
+  await screenshot('conversion-review')
   await page.getByRole('button', { name: 'Close comparison' }).click()
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.locator('textarea').first().waitFor()
+  await audit('Document Studio')
+  await screenshot('document-studio')
   await page.locator('textarea').first().fill('Updated fixture paragraph')
   await page.getByRole('button', { name: 'Read', exact: true }).click()
   await page.getByRole('button', { name: 'Edit', exact: true }).waitFor()
   await page.getByLabel('Theme').selectOption('dark')
   await page.getByRole('button', { name: 'Theme Studio' }).click()
+  await audit('Theme Studio')
+  await screenshot('theme-studio')
   await page.getByRole('dialog', { name: 'Theme Studio' }).getByRole('button', { name: 'Apply theme' }).click()
   await page.locator('.paper[data-theme="custom"]').waitFor()
   await page.getByText('Updated fixture paragraph', { exact: true }).waitFor()
@@ -99,7 +153,10 @@ try {
   await page.getByRole('button', { name: 'Comment', exact: true }).click()
   await page.locator('.notes li').filter({ hasText: 'Fixture annotation' }).waitFor()
   await page.getByRole('button', { name: 'Save reading position' }).click()
+  await page.getByRole('button', { name: 'Resume reading' }).waitFor()
   await page.getByText('Annotations (2)', { exact: true }).click()
+  await audit('Annotation index')
+  await screenshot('annotation-index')
   await page.getByRole('button', { name: 'Fixture annotation', exact: true }).click()
   assert.equal(await page.locator('.block:focus').count(), 1)
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
@@ -120,13 +177,44 @@ try {
   await page.getByRole('button', { name: 'Read', exact: true }).click()
   assert.equal(await page.locator('mark').allTextContents().then(text => text.join('')), 'Updated fixture paragraph')
   await audit('Reader')
-  if (output) await page.screenshot({ path: join(output, 'reader.png') })
+  await screenshot('reader')
   const portable = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export .fsway' }).click()
   const archive = join(downloads, 'fixture.fsway')
   await (await portable).saveAs(archive)
-  await context.setOffline(true)
+  const previousTab = await context.newPage()
+  await previousTab.goto(origin)
+  await previousTab.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 30000 })
+  const previousAsset = '/assets/previous-build-marker.js'
+  await previousTab.evaluate(async path => {
+    const previous = (await caches.keys()).find(name => name.startsWith('folisway-matrix-0-'))
+    if (!previous) throw new Error('The original application cache is unavailable.')
+    await (await caches.open(previous)).put(path, new Response('Previous build content'))
+  }, previousAsset)
+  workerVersion = 1
+  await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update())
+  const update = page.getByRole('button', { name: 'Apply app update' })
+  await update.waitFor()
+  await page.evaluate(() => { document.documentElement.dataset.preUpdatePage = 'true' })
+  await update.click()
+  await page.waitForFunction(() => document.documentElement.dataset.preUpdatePage !== 'true', null, { timeout: 30000 })
+  await page.getByRole('heading', { name: 'Your library' }).waitFor()
+  await page.waitForFunction(async () => {
+    const registration = await navigator.serviceWorker.getRegistration()
+    return Boolean(navigator.serviceWorker.controller) && !registration?.waiting &&
+      (await caches.keys()).some(name => name.startsWith('folisway-matrix-1-'))
+  })
+  assert.equal(await previousTab.evaluate(async path => (await fetch(path)).text(), previousAsset), 'Previous build content')
+  console.log(engineName + ' app update passed and the existing tab retained its previous-build asset.')
+  await previousTab.close()
+  await closePreview()
+  await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
   await page.reload()
+  const offlineTab = await context.newPage()
+  await offlineTab.goto(origin)
+  await offlineTab.getByRole('region', { name: 'Documents' }).getByRole('button', { name: 'fixture', exact: true }).click()
+  await offlineTab.locator('mark').getByText('Updated', { exact: true }).waitFor()
+  await offlineTab.close()
   await page.getByRole('region', { name: 'Documents' }).getByRole('button', { name: 'fixture', exact: true }).click()
   await page.getByRole('button', { name: 'Resume reading' }).click()
   assert.equal(await page.locator('.block:focus').count(), 1)
@@ -149,7 +237,7 @@ try {
   const documentSettings = page.locator('.reader-settings')
   await documentSettings.waitFor()
   if (await documentSettings.getAttribute('open') === null) await documentSettings.locator('summary').click()
-  await page.getByLabel('Paper').selectOption('grid')
+  await documentSettings.locator('select:has(option[value="grid"])').selectOption('grid')
   await page.getByRole('button', { name: 'Add writing space' }).click()
   await page.getByRole('textbox', { name: 'Writing space' }).fill('A local notebook')
   await page.getByRole('button', { name: 'Move up' }).last().click()
@@ -183,14 +271,28 @@ try {
   assert.equal(await page.locator('.paper').getAttribute('data-paper'), 'grid')
   assert.equal(await page.locator('.drawing path').count(), 1)
   await audit('Mobile notebook')
-  await page.setViewportSize({ width: 768, height: 1024 })
-  if (output) await page.screenshot({ path: join(output, 'tablet-reader.png') })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('button', { name: 'Enable page transitions' }).click()
+  await page.locator('.reading-deck.turn-motion').waitFor()
+  assert.equal(await page.locator('.reading-sheet').first().evaluate(sheet => getComputedStyle(sheet).animationName), 'none')
+  if (engineName === 'chromium') {
+    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' })
+    assert.equal(await page.evaluate(() => matchMedia('(forced-colors: active)').matches), true)
+    await audit('Forced-colors notebook')
+    await screenshot('forced-colors-notebook')
+    await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' })
+  }
+  for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1024, 768], [1366, 768], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Horizontal overflow at ' + width + '×' + height)
+    await screenshot('notebook-' + width + 'x' + height)
+  }
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   if (output) {
     const settings = page.locator('.reader-settings')
     if (await settings.getAttribute('open') !== null) await settings.locator('summary').click()
-    await page.screenshot({ path: join(output, 'mobile-notebook.png'), fullPage: true })
+    await screenshot('mobile-notebook', true)
   }
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   await page.getByRole('button', { name: 'Library settings' }).click()
@@ -228,13 +330,24 @@ try {
   assert.deepEqual(errors, [])
   assert.deepEqual(consoleErrors, [])
   assert.deepEqual(unexpected, [])
-  console.log('Browser workflow passed: PDF import, edit, highlight, comment, reopen offline, archive restore, and mobile notebook.')
+  console.log(engineName + ' browser workflow passed: PDF import, edit, annotation, offline reopen, archive restore, and notebook.')
+} catch (error) {
+  if (output && page && !page.isClosed()) await page.screenshot({ path: join(output, 'failure.png'), timeout: 3000 }).catch(() => {})
+  throw error
 } finally {
   await browser?.close()
-  server.kill()
+  await closePreview()
   await rm(downloads, { recursive: true, force: true })
 }
 
 async function expectValue(page, expected) {
   await page.waitForFunction(value => document.querySelector('textarea')?.value === value, expected)
+}
+
+async function closePreview() {
+  if (!server?.listening) return
+  await new Promise((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve())
+    server.closeAllConnections()
+  })
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { stripTypeScriptTypes } from 'node:module'
 import { chromium } from 'playwright'
 
 const browser = await chromium.launch({ executablePath: process.env.FOLISWAY_CHROMIUM_EXECUTABLE })
@@ -8,9 +9,11 @@ try {
   const url = 'http://localhost:3021'
   await context.route(`${url}/**`, async route => {
     const name = new URL(route.request().url()).pathname.slice(1)
-    return /^[a-z-]+\.js$/.test(name)
-      ? route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(`../src/${name}`, import.meta.url), 'utf8') })
-      : route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Storage verification</title>' })
+    if (!/^[a-z-]+\.(?:js|ts)$/.test(name)) {
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Storage verification</title>' })
+    }
+    const source = await readFile(new URL(`../src/${name}`, import.meta.url), 'utf8')
+    return route.fulfill({ contentType: 'text/javascript', body: name.endsWith('.ts') ? stripTypeScriptTypes(source) : source })
   })
   const first = await context.newPage()
   const second = await context.newPage()
@@ -111,7 +114,7 @@ try {
   assert.deepEqual(structural, { reordered: ['second', 'third'], remaining: 0, staleDelete: 'RevisionConflictError' })
   const portability = await first.evaluate(async () => {
     const lib = await import('/library.js')
-    const source = { name: 'source.txt', type: 'text/plain', blob: new Blob(['Source bytes']) }
+    const source = { name: 'source.txt', type: 'text/plain', blob: new Blob(['Source bytes'], { type: 'text/plain' }) }
     await lib.saveDocument(lib.createDocument('Original', { id: 'one', source, collection: 'Research' }))
     const trashed = await lib.saveDocument(lib.createDocument('Trashed', { id: 'two', trashed: true }))
     const backup = await lib.exportLibraryBackup()
@@ -129,17 +132,31 @@ try {
     const summaries = await lib.listDocuments()
     const duplicate = summaries.find(entry => entry.title === 'Original' && entry.id !== 'one')
     const imported = await lib.loadDocument(duplicate.id)
+    const originalBytesStored = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('folisway')
+      open.onerror = () => reject(open.error)
+      open.onsuccess = () => {
+        const read = open.result.transaction('sources').objectStore('sources').get(duplicate.id)
+        read.onerror = () => { open.result.close(); reject(read.error) }
+        read.onsuccess = () => {
+          open.result.close()
+          resolve(read.result.source.originalBytes instanceof ArrayBuffer && !('blob' in read.result.source))
+        }
+      }
+    })
     return {
       rejected, countAfterRejected, restored: result.count, size: summaries.length,
       existingTitle: (await lib.loadDocument('one')).title,
       restoredTrash: (await lib.loadDocument('two')).trashed,
       collection: duplicate.collection,
       source: await imported.source.blob.text(),
+      sourceType: imported.source.blob.type,
+      originalBytesStored,
     }
   })
   assert.deepEqual(portability, {
     rejected: true, countAfterRejected: 2, restored: 2, size: 3, existingTitle: 'Original',
-    restoredTrash: true, collection: 'Research', source: 'Source bytes',
+    restoredTrash: true, collection: 'Research', source: 'Source bytes', sourceType: 'text/plain', originalBytesStored: true,
   })
   console.log('Chromium verified schema migration, single-block writes, tab conflicts, block cleanup, and atomic library restore.')
 } finally {

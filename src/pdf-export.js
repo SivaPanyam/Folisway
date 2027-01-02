@@ -1,7 +1,7 @@
 import fontkit from '@pdf-lib/fontkit'
 import { PDFDocument, rgb } from 'pdf-lib'
 import { resolveAnnotation } from './anchors.js'
-import { inkRadius, pointsFor, settingsFor } from './ink-strokes.js'
+import { inkRadius, pointsFor, settingsFor } from './ink-strokes.ts'
 import { wrapText } from './text-layout.ts'
 
 const pageSize = [595.28, 841.89]

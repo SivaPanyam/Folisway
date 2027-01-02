@@ -1,4 +1,4 @@
-import { eraseStrokes, inkOutline, inkSegment, inkTools, settingsFor } from './ink-strokes.js'
+import { erasePartialStrokes, eraseStrokes, inkOutline, inkSegment, inkTools, settingsFor } from './ink-strokes.ts'
 
 const svgNamespace = 'http://www.w3.org/2000/svg'
 const width = 600
@@ -62,6 +62,7 @@ export function drawingSurface(block, editable, save, report) {
   const tool = document.createElement('select')
   for (const [id, style] of Object.entries(inkTools)) tool.add(new Option(style.label, id))
   tool.add(new Option('Stroke eraser', 'eraser'))
+  tool.add(new Option('Partial stroke eraser', 'partial-eraser'))
   const penOnly = document.createElement('input')
   penOnly.type = 'checkbox'
   let history = histories.get(block)
@@ -108,8 +109,9 @@ export function drawingSurface(block, editable, save, report) {
   }
 
   function erase(point) {
-    const next = eraseStrokes(gesture.erased, gesture.previous, point)
-    if (next.length !== gesture.erased.length) {
+    const eraser = gesture.tool === 'partial-eraser' ? erasePartialStrokes : eraseStrokes
+    const next = eraser(gesture.erased, gesture.previous, point)
+    if (next.length !== gesture.erased.length || next.some((stroke, index) => stroke !== gesture.erased[index])) {
       gesture.erased = next
       draw(next)
     }
@@ -123,7 +125,7 @@ export function drawingSurface(block, editable, save, report) {
     const selectedTool = tool.value
     gesture = { pointer: event.pointerId, original, tool: selectedTool, previous: point }
     svg.setPointerCapture(event.pointerId)
-    if (selectedTool === 'eraser') {
+    if (selectedTool === 'eraser' || selectedTool === 'partial-eraser') {
       gesture.erased = original
       erase(point)
     } else {
@@ -144,7 +146,7 @@ export function drawingSurface(block, editable, save, report) {
     const samples = coalesced?.length ? coalesced : [event]
     for (const sampleEvent of samples) {
       const point = sample(sampleEvent)
-      if (gesture.tool === 'eraser') {
+      if (gesture.erased) {
         erase(point)
         continue
       }
@@ -158,14 +160,15 @@ export function drawingSurface(block, editable, save, report) {
 
   svg.addEventListener('pointerup', event => {
     if (event.pointerId !== gesture?.pointer) return
+    if (gesture.erased) erase(sample(event))
     const { original, tool: selectedTool, points, erased } = gesture
     gesture = undefined
-    const changed = selectedTool !== 'eraser' || erased.length !== original.length
+    const changed = erased === undefined || erased !== original
     if (changed) {
       retain(history.past, original)
       history.future.length = 0
       block.strokes = erased ?? [...original, { tool: selectedTool, points }]
-      status.textContent = selectedTool === 'eraser' ? 'Ink erased.' : 'Ink added.'
+      status.textContent = erased === undefined ? 'Ink added.' : 'Ink erased.'
       save().catch(report)
     }
     updateToolbar()
