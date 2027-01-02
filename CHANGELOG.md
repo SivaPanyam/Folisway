@@ -18,3 +18,8 @@
 - Added atomic whole-library backup and restore with collection and Trash preservation.
 - Added detected table-cell editing, heading tiers, caption hints, searchable annotations and document text, and additional selection actions.
 - Added build-time removal of the optional PDF.js editor inference bridge and checks for inference code and model files in production output.
+## Milestone 3
+
+- Bounded foreground autosave and added a revision-aware dirty-block recovery journal.
+- Added typed preferences, PDF and ink geometry, measured layout, and notebook writing-space controls.
+- Added three-browser workflow checks, independent reconstruction and export probes, and unsigned desktop release artifact tooling.

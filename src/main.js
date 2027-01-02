@@ -1616,9 +1616,19 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     notice.addEventListener('click', async () => {
       try {
         await finishEditing()
-        if (!registration.waiting) return
-        navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
-        registration.waiting.postMessage('activate-folisway-update')
+        const waiting = registration.waiting
+        if (!waiting) return
+        const update = new AbortController()
+        const reload = () => {
+          update.abort()
+          window.location.reload()
+        }
+        navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true, signal: update.signal })
+        waiting.addEventListener('statechange', () => {
+          if (waiting.state === 'activated') reload()
+          if (waiting.state === 'redundant') update.abort()
+        }, { signal: update.signal })
+        waiting.postMessage('activate-folisway-update')
       } catch (error) {
         report(error)
       }

@@ -61,3 +61,12 @@ The initial working directory had no source files or Git metadata. Node.js 24.14
 - Permanent deletion now checks the same revision as editing. Chromium verified a stale tab cannot delete a newer revision and the current revision can delete the document and all its block rows.
 - The library restore picker now accepts library backups directly. The production browser workflow exercises the picker and the offline atomic restore.
 - Windows NSIS, Ubuntu Debian and macOS app debug packages built in [desktop CI](https://github.com/SivaPanyam/Folisway/actions/runs/53129154548). Package signing and installation or launch validation are still pending.
+
+## Milestone 3 hardening and TypeScript continuation
+
+- Established the 41-test baseline at 2570208. Added an independent two-second foreground autosave deadline, bounded transaction retries, revision-aware checkpointing, and local draft recovery.
+- Migrated 11 of 18 source logic modules to strict TypeScript without adding runtime dependencies. PDF and ink geometry, semantic reconstruction, reading preferences, pagination, and recovery are typed. Remaining browser orchestration and persistence are JavaScript.
+- Added document information, reading profiles and spacing, ruler, auto-scroll, reduced-motion page transitions, adjustable writing spaces, isometric paper, and partial stroke erase. Bounded editor rendering to 64 blocks and kept palette-only theme changes off the layout path.
+- Passed clean locked dependency installation and runtime audit with zero reported vulnerabilities. Full verification passed with 60 unit tests, zero failures or skips, and a production build. Targeted Chromium storage, import, recovery and reader workflows passed.
+- Expanded browser checks, release artifact tooling, reconstruction and export fidelity probes, and reproducible lifecycle benchmarks. Release-mode desktop artifact creation and native installation still require verification. The 1,000-page app lifecycle did not produce a complete sample.
+- See [the release assessment](docs/release-readiness.md) for platform and fidelity gaps. Production release criteria remain open.

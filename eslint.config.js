@@ -1,7 +1,19 @@
 import globals from 'globals'
+import { stripTypeScriptTypes } from 'node:module'
 
 export default [
   { ignores: ['dist/**', 'src-tauri/**'] },
+  {
+    files: ['src/**/*.ts'],
+    processor: {
+      preprocess(source) {
+        return [{ text: stripTypeScriptTypes(source), filename: 'typescript.js' }]
+      },
+      postprocess(messages) {
+        return messages.flat()
+      },
+    },
+  },
   {
     files: ['**/*.js'],
     rules: {
@@ -28,11 +40,15 @@ export default [
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
-    files: ['src/{anchors,ink-strokes,pdf-geometry,pdf-margins,pdf-semantics}.js'],
+    files: ['src/anchors.js', 'src/{ink-strokes,pdf-geometry,pdf-margins,pdf-semantics}.ts/*.js'],
     rules: {
       'no-restricted-imports': ['error', {
         paths: ['./main.js', './drawing.js', './library.js'],
       }],
     },
+  },
+  {
+    files: ['src/autosave.ts/*.js'],
+    rules: { 'no-restricted-globals': 'off' },
   },
 ]

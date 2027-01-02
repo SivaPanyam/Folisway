@@ -191,6 +191,7 @@ try {
     if (!previous) throw new Error('The original application cache is unavailable.')
     await (await caches.open(previous)).put(path, new Response('Previous build content'))
   }, previousAsset)
+  await page.bringToFront()
   workerVersion = 1
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update())
   const update = page.getByRole('button', { name: 'Apply app update' })

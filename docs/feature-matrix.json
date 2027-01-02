@@ -25,7 +25,9 @@
       "status": "Implemented and verified",
       "evidence": [
         "scripts/storage-check.js",
-        "scripts/browser-check.js"
+        "scripts/browser-check.js",
+        "docs/recovery.md",
+        "scripts/recovery-check.js"
       ]
     },
     {
@@ -42,7 +44,8 @@
       "status": "Partially implemented",
       "evidence": [
         "test/pdf.test.js",
-        "docs/textbook-benchmark.md"
+        "docs/textbook-benchmark.md",
+        "docs/reconstruction-evaluation.md"
       ]
     },
     {
@@ -50,8 +53,9 @@
       "name": "Reader, typography, progress and pagination",
       "status": "Partially implemented",
       "evidence": [
-        "src/layout-reader.js",
-        "test/layout-reader.test.js"
+        "src/layout-reader.ts",
+        "test/layout-reader.test.js",
+        "scripts/reader-check.js"
       ]
     },
     {
@@ -67,7 +71,7 @@
       "name": "Notebook paper, writing space and pointer drawing",
       "status": "Partially implemented",
       "evidence": [
-        "src/ink-strokes.js",
+        "src/ink-strokes.ts",
         "test/ink-strokes.test.js"
       ]
     },
@@ -94,7 +98,7 @@
       "name": "Theme presets, editing and portability",
       "status": "Partially implemented",
       "evidence": [
-        "src/preferences.js",
+        "src/preferences.ts",
         "test/preferences.test.js"
       ]
     },
@@ -105,7 +109,9 @@
       "evidence": [
         "src/pdf-export.js",
         "scripts/browser-check.js",
-        "docs/file-format.md"
+        "docs/file-format.md",
+        "docs/export-fidelity.md",
+        "test/export-fidelity.test.js"
       ]
     },
     {
@@ -114,7 +120,8 @@
       "status": "Partially implemented",
       "evidence": [
         "vite.config.js",
-        "scripts/browser-check.js"
+        "scripts/browser-check.js",
+        "docs/accessibility.md"
       ]
     },
     {
@@ -132,7 +139,8 @@
       "status": "Partially implemented",
       "evidence": [
         "scripts/browser-check.js",
-        "docs/textbook-benchmark.md"
+        "docs/textbook-benchmark.md",
+        "docs/release-readiness.md"
       ]
     },
     {
@@ -142,6 +150,16 @@
       "evidence": [
         "IMPLEMENTATION_STATUS.md",
         "https://github.com/SivaPanyam/Folisway/actions/runs/53125632755"
+      ]
+    },
+    {
+      "id": "desktop-release-artifacts",
+      "name": "Versioned unsigned desktop release archives with checksums",
+      "status": "Implemented but unverified",
+      "evidence": [
+        ".github/workflows/desktop.yml",
+        "test/desktop-artifact.test.js",
+        "docs/desktop.md"
       ]
     }
   ]

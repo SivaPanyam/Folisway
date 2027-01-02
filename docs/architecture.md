@@ -8,6 +8,8 @@ The editor queues dirty block IDs in the strict TypeScript autosave module. Inde
 
 ## Data boundaries
 
+Milestone 3 adds a typed document-shape boundary and a revision-aware local journal. Browser storage still validates complete documents, and the journal only supplies dirty blocks and annotations. Pagination and editor windows now use strict TypeScript. IndexedDB stores original files as raw bytes plus metadata for browser compatibility, and reads both the new records and legacy Blob-backed originals.
+
 | Layer | Responsibility |
 | --- | --- |
 | Source | Original bytes, original metadata, source fingerprint and provenance |
