@@ -1,0 +1,122 @@
+[
+  {
+    "function": "t.assignGlobalFeatures",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 27,
+    "samples": 3849
+  },
+  {
+    "function": "t.applyLookups",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 28,
+    "samples": 2445
+  },
+  {
+    "function": "",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 84,
+    "samples": 1985
+  },
+  {
+    "function": "set",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 28,
+    "samples": 1496
+  },
+  {
+    "function": "checkVisibility",
+    "file": "",
+    "line": -1,
+    "samples": 1172
+  },
+  {
+    "function": "e.get",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 14,
+    "samples": 771
+  },
+  {
+    "function": "",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 34,
+    "samples": 682
+  },
+  {
+    "function": "getTextAlternativeInternal",
+    "file": "",
+    "line": 3922,
+    "samples": 521
+  },
+  {
+    "function": "n.applyLookup",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 34,
+    "samples": 411
+  },
+  {
+    "function": "(garbage collector)",
+    "file": "",
+    "line": -1,
+    "samples": 393
+  },
+  {
+    "function": "(idle)",
+    "file": "",
+    "line": -1,
+    "samples": 353
+  },
+  {
+    "function": "t.layout",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 35,
+    "samples": 340
+  },
+  {
+    "function": "",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 84,
+    "samples": 306
+  },
+  {
+    "function": "t.getClassID",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 28,
+    "samples": 302
+  },
+  {
+    "function": "t.assignGlobalFeatures",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 27,
+    "samples": 296
+  },
+  {
+    "function": "t.setup",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 34,
+    "samples": 232
+  },
+  {
+    "function": "t._addFeatures",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 27,
+    "samples": 209
+  },
+  {
+    "function": "t._getTable",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 41,
+    "samples": 205
+  },
+  {
+    "function": "t.applyLookups",
+    "file": "pdf-export-CiEJFpGA.js",
+    "line": 28,
+    "samples": 195
+  },
+  {
+    "function": "isElementHiddenForAria",
+    "file": "",
+    "line": 3645,
+    "samples": 165
+  }
+]

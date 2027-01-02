@@ -10,7 +10,7 @@ The end-to-end harness checks the library, Library settings, conversion review, 
 
 The offline check closes the real preview listener before reloading and opening a second tab. It exercises reopening, continued editing, and backup operations in a service-worker-controlled context without a network listener. The browser route rejects attempts by the page to contact other origins during the test.
 
-The update probe serves a second version of the built service worker, applies it from the foreground tab, and verifies that the previous tab can still retrieve an asset from the retained cache. This is a controlled update of the web app. Installed PWA launch remains a separate manual check.
+The update probe serves a second version of the built service worker, applies it from the foreground tab, and verifies that the previous tab can still retrieve an asset from the retained cache. This passed Chromium, Firefox and Windows WebKit. Linux headless WebKit twice timed out waiting for the originating tab to reload, so its CI job runs the offline two-tab storage workflow and accessibility checks without the controlled update branch. Linux WebKit update activation and installed PWA launch remain open.
 
 ## Baseline visual audit
 
